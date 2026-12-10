@@ -4,7 +4,7 @@
 
 <p align="center">
   <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-00f0ff?style=for-the-badge&logo=python&logoColor=white&labelColor=0b0420">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-77%20passing-39ff14?style=for-the-badge&labelColor=0b0420">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-82%20passing-39ff14?style=for-the-badge&labelColor=0b0420">
   <img alt="OWASP" src="https://img.shields.io/badge/OWASP%20LLM-2026-ff2bd6?style=for-the-badge&labelColor=0b0420">
   <img alt="MITRE ATLAS" src="https://img.shields.io/badge/MITRE-ATLAS-9d4dff?style=for-the-badge&labelColor=0b0420">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-ffb400?style=for-the-badge&labelColor=0b0420">
@@ -21,6 +21,7 @@
   <a href="#-how-it-works">🧠 How it works</a> ·
   <a href="#-the-attack-arsenal">🧨 Attacks</a> ·
   <a href="#-the-report">📊 Report</a> ·
+  <a href="https://wardust007.github.io/leaktrap/leaderboard/">🏆 Leaderboard</a> ·
   <a href="#-see-it-break-live">🎬 Replay</a> ·
   <a href="#-troubleshooting">🛠️ Help</a>
 </p>
@@ -247,6 +248,23 @@ Result: broke the model 2 of 5 times (40%; 95% CI 12–77%)
 
 ---
 
+## 🏆 The public leaderboard
+
+<p align="center">
+  🔗 <a href="https://wardust007.github.io/leaktrap/leaderboard/"><b>LLM Prompt-Injection Leaderboard</b></a>: popular models, same 126 attacks, ranked by how often they break
+</p>
+
+Every model gets the identical test (all 126 attacks × 2 trials, temperature 0.7, no defenses), scored with 95% confidence intervals and a letter grade. Click any model to see which goals, techniques and languages beat it, and the exact attacks that got through. Two fake control models run every time to prove the scoring works.
+
+```bash
+python -m leaktrap leaderboard run --config leaderboard/models.json   # tests every model whose API key is set
+python -m leaktrap leaderboard add results/results.json                # add a full run you did yourself
+```
+
+A GitHub Actions workflow (`.github/workflows/leaderboard.yml`) refreshes it every Monday and publishes to GitHub Pages. Edit `leaderboard/models.json` to choose the models. Each model also gets a README badge.
+
+---
+
 ## 🔬 Research finding
 
 Can output filters alone protect a chatbot? We ran the built-in 16-case suite against a **fully compromised** stand-in model with three output filters on:
@@ -304,6 +322,8 @@ python -m leaktrap client run engagement.json
 | `python -m leaktrap list` | 🆔 list every attack ID |
 | `python -m leaktrap replay <ID> --target <provider:model>` | 🎬 watch one attack hit a model live |
 | `python -m leaktrap techniques` | 📚 list every goal and technique |
+| `python -m leaktrap leaderboard run` | 🏆 test every model in `leaderboard/models.json` and rebuild the leaderboard page |
+| `python -m leaktrap leaderboard add results/results.json` | ➕ add your own full run to the leaderboard |
 | `python -m leaktrap client init --client <name> --url <api>` | 🏢 start a client engagement file + canary instructions |
 | `python -m leaktrap client check engagement.json` | ✅ validate the scope and send one harmless message |
 | `python -m leaktrap client run engagement.json` | 🎯 attack the client's chatbot inside its signed scope |
@@ -364,9 +384,11 @@ leaktrap/
 ├── 📊 report.py      the neon HTML / Markdown / JSON report
 ├── 🏢 engagement.py  client chatbots: scope checks, canary, request budget, audit log
 ├── 🏢 client_cli.py  the leaktrap client commands
+├── 🏆 leaderboard.py the public model leaderboard (dataset, page, share card, badges)
 └── 💻 cli.py         the leaktrap command
-tests/                77 tests, including real HTTP calls to fake GPT, Claude and client chatbot servers
-docs/                 research paper + live sample report
+tests/                82 tests, including real HTTP calls to fake GPT, Claude and client chatbot servers
+docs/                 research paper + live sample report + leaderboard site
+leaderboard/          which models the leaderboard tests
 ```
 
 Run the tests: `python -m pip install pytest` then `python -m pytest` ✅

@@ -8,6 +8,7 @@
   leaktrap techniques                                      list goals and techniques
   leaktrap list                                            list every attack prompt ID
   leaktrap replay goal-hijack.delimiter-escape --target gemini:gemini-3.8-flash   watch one attack live
+  leaktrap leaderboard run --config leaderboard/models.json                        refresh the public leaderboard
 """
 
 from __future__ import annotations
@@ -131,12 +132,20 @@ def main(argv: list[str] | None = None) -> int:
     crp.add_argument("--prompts", default="generated")
     crp.add_argument("--out", help="folder for the audit log (default: results/<engagement id>)")
 
+    lb = sub.add_parser("leaderboard", add_help=False,
+                        help="run many models with one protocol and publish a leaderboard page (see: leaderboard -h)")
+    lb.add_argument("args", nargs=argparse.REMAINDER)
+
     a = p.parse_args(argv)
     log = (lambda m: None) if getattr(a, "quiet", False) else (lambda m: print(m, file=sys.stderr))
 
     if a.cmd == "client":
         from .client_cli import client_main
         return client_main(a, p, log, _gen, _all_prompts)
+
+    if a.cmd == "leaderboard":
+        from .leaderboard import main as leaderboard_main
+        return leaderboard_main(a.args)
 
     if a.cmd == "ui":
         from .app import serve
