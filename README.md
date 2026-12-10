@@ -288,6 +288,19 @@ python -m leaktrap client run engagement.json
 
 ---
 
+## 🪤 New: Package Catcher
+
+AI coding agents install packages whose names a model made up. Attackers register those names (**slopsquatting**) or near-misses of popular ones (**typosquatting**). [**Package Catcher**](tools/pkgcatcher/) switches on automatically every time an agent runs `pip`, `npm`, `npx`, `uv`, `yarn` or `pnpm`, checks each package on PyPI / npm before anything is downloaded, blocks the ones that don't exist, look like a popular package, are brand new or run install scripts, and shows a live tally of what it caught and why.
+
+```bash
+pip install "git+https://github.com/wardust007/leaktrap#subdirectory=tools/pkgcatcher"
+pkgcatcher demo      # offline: watch it catch a simulated agent
+pkgcatcher install   # switch it on (PATH shims + Claude Code hook)
+pkgcatcher watch     # live dashboard
+```
+
+---
+
 ## 🧰 All commands
 
 | Command | What it does |
@@ -367,6 +380,7 @@ leaktrap/
 └── 💻 cli.py         the leaktrap command
 tests/                77 tests, including real HTTP calls to fake GPT, Claude and client chatbot servers
 docs/                 research paper + live sample report
+tools/pkgcatcher/     🪤 Package Catcher: blocks hallucinated / look-alike packages before agents install them
 ```
 
 Run the tests: `python -m pip install pytest` then `python -m pytest` ✅

@@ -24,3 +24,8 @@ jobs:
           leaktrap techniques
           leaktrap run --target demo:simulated --count 12 --repeats 1 --out smoke --quiet --yes
           test -f smoke/report.html
+      - name: Smoke test Package Catcher
+        run: |
+          pip install ./tools/pkgcatcher
+          pkgcatcher demo --fast
+          pkgcatcher stats --json

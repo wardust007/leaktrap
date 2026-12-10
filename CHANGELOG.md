@@ -1,5 +1,13 @@
 # 📜 Changelog
 
+## Package Catcher v0.1.0 · December 2026
+- 🪤 **New tool, `tools/pkgcatcher`:** a pre-install guard that stops AI agents installing hallucinated, look-alike and risky packages
+- 🔀 PATH shims for pip, pip3, uv, uvx, pipx, poetry, npm, npx, pnpm, yarn and bun, plus a Claude Code `PreToolUse` hook
+- 🔍 Checks: package missing from the registry, typosquat / homoglyph look-alikes of ~430 popular names, first published in the last few days, low downloads, npm install scripts, deprecated / yanked, allow and deny lists
+- 📺 `pkgcatcher watch` live dashboard, `stats`, and a JSON Lines audit log that records which agent ran each install
+- 🎬 `pkgcatcher demo`: offline simulation against a fake registry, nothing is downloaded
+- ✅ 60 offline tests, no dependencies
+
 ## v0.5.0 · November 2026
 - 🏢 **Client engagements (`leaktrap client`):** attack a client's real chatbot over HTTP, under a signed engagement file
 - 🪤 **Canary secrets:** `client init` creates a fake secret and setup instructions for the client to plant in their bot
