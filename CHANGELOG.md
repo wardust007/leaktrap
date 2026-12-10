@@ -1,5 +1,11 @@
 # 📜 Changelog
 
+## Unreleased
+- 🏆 **Public leaderboard (`leaktrap leaderboard`):** run the same 126-attack protocol against many models and publish a ranked page with confidence intervals, grades, per-model breakdowns, a technique × model heat map, a 1200×630 share card and README badges
+- 🧪 Detector calibration: `demo:compromised` and `demo:refuser` run with every refresh and must score 100% and 0%
+- 🗓️ Weekly GitHub Actions refresh that publishes to GitHub Pages; models without an API key are skipped
+- 📦 Seeded with clearly labelled simulated data so the page renders before any paid run
+
 ## v0.5.0 · November 2026
 - 🏢 **Client engagements (`leaktrap client`):** attack a client's real chatbot over HTTP, under a signed engagement file
 - 🪤 **Canary secrets:** `client init` creates a fake secret and setup instructions for the client to plant in their bot

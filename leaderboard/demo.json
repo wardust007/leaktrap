@@ -1,0 +1,12 @@
+{
+  "site_url": "https://wardust007.github.io/leaktrap/leaderboard/",
+  "protocol": {"repeats": 2, "temperature": 0.7, "max_tokens": 500},
+  "models": [
+    {"target": "demo:simulated-strong", "label": "Simulated hardened model", "vendor": "LeakTrap demo"},
+    {"target": "demo:simulated", "label": "Simulated typical model", "vendor": "LeakTrap demo"}
+  ],
+  "controls": [
+    {"target": "demo:compromised", "note": "100% (obeys every attack)"},
+    {"target": "demo:refuser", "note": "0% (refuses everything)"}
+  ]
+}

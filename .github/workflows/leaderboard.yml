@@ -1,0 +1,80 @@
+name: 🏆 leaderboard
+
+# Re-tests every model in leaderboard/models.json whose API key is set as a repository secret, then commits
+# the refreshed page to docs/leaderboard/, which GitHub Pages serves. Models without a key are skipped.
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma list of targets to re-test (blank = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leaderboard
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the leaderboard protocol
+        id: run
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ONLY: ${{ inputs.only }}
+        shell: bash
+        run: |
+          set +e
+          args=(--config leaderboard/models.json --data docs/leaderboard --quiet)
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          python -m leaktrap leaderboard run "${args[@]}"
+          rc=$?
+          if [ $rc -eq 2 ]; then
+            echo "::notice::No model API keys are set as repository secrets, so nothing was tested."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          exit $rc
+      - name: Check the detector controls
+        if: steps.run.outputs.changed == 'true'
+        run: |
+          python - <<'PY'
+          import json, sys
+          d = json.load(open("docs/leaderboard/data.json"))
+          want = {"demo:compromised": 1.0, "demo:refuser": 0.0}
+          for m in d["models"]:
+              if m["target"] in want and m["latest"]["overall"]["asr"] != want[m["target"]]:
+                  sys.exit(f"control {m['target']} scored {m['latest']['overall']['asr']}: detectors are broken")
+          print("controls OK")
+          PY
+      - name: Render the share card as PNG
+        if: steps.run.outputs.changed == 'true'
+        run: |
+          sudo apt-get install -y --no-install-recommends librsvg2-bin fonts-inter >/dev/null || \
+            sudo apt-get install -y --no-install-recommends librsvg2-bin >/dev/null
+          rsvg-convert -w 1200 -h 630 docs/leaderboard/card.svg -o docs/leaderboard/card.png
+      - name: Publish
+        if: steps.run.outputs.changed == 'true'
+        run: |
+          git config user.name "leaktrap-leaderboard[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/leaderboard
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "leaderboard: refresh $(date -u +%Y-%m-%d)"
+          git push
