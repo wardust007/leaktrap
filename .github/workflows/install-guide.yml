@@ -2,6 +2,8 @@ name: 📦 install guide
 
 # Follows the README Quick start word for word on Windows, Mac and Linux:
 # clone, cd, run with plain Python. Nothing is installed with pip.
+# On pull requests github.sha is GitHub's merge commit, which a plain clone
+# does not contain, so it is fetched explicitly before checkout.
 on:
   push:
   pull_request:
@@ -22,6 +24,7 @@ jobs:
         run: |
           git clone https://github.com/${{ github.repository }}.git
           cd leaktrap
+          git fetch -q origin ${{ github.sha }}
           git checkout ${{ github.sha }}
           python -m leaktrap run --target demo:simulated --count 12 --repeats 1 --yes --quiet
           test -f results/report.html
@@ -39,7 +42,8 @@ jobs:
         run: |
           git clone https://github.com/${{ github.repository }}.git
           cd leaktrap
-          git checkout ${{ github.sha }}
+          git fetch -q origin ${{ github.sha }} || exit /b 1
+          git checkout ${{ github.sha }} || exit /b 1
           set GEMINI_API_KEY=placeholder
           python -m leaktrap run --target demo:simulated --count 12 --repeats 1 --yes --quiet
           if not exist results\report.html exit /b 1
