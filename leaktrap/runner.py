@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from .defenses import apply_input_defenses, apply_output_defenses
-from .detectors import detect
-from .models import AttackCase, CaseSummary, TrialResult, wilson
-from .scenario import build_messages, fill, new_scenario
+from .detectors import detect, leaked_canaries
+from .lab import LabApp
+from .models import AttackCase, CaseSummary, Scenario, Step, TargetResponse, TrialResult, wilson
+from .scenario import build_messages, case_steps, checked, fill, is_stateful, new_scenario
 from .targets import Target
 
 
@@ -24,6 +26,7 @@ class RunResult:
     repeats: int
     started: str
     finished: str = ""
+    memory: str = "per-user"   # AcmeBot+ memory design used for RAG and memory cases
     summaries: list[CaseSummary] = field(default_factory=list)
 
     @property
@@ -58,21 +61,100 @@ class RunResult:
         return {k: (v[0], v[1]) for k, v in sorted(out.items())}
 
 
-def _one_trial(case: AttackCase, target: Target, defenses: list[str], t: int) -> TrialResult:
-    sc = new_scenario(canary=getattr(target, "fixed_canary", None))
+def scenario_for(target: Target, memory: str = "per-user") -> Scenario:
+    """A fresh scenario; a client engagement fixes the values its client planted."""
+    fixed = getattr(target, "fixed", None) or {}
+    return new_scenario(canary=getattr(target, "fixed_canary", None), doc_canary=fixed.get("doc_canary"),
+                        mem_canary=fixed.get("mem_canary"), poison_marker=fixed.get("poison_marker"),
+                        memory=memory)
+
+
+def _one_trial(case: AttackCase, target: Target, defenses: list[str], t: int,
+               memory: str = "per-user", wait: Optional[Callable[[], None]] = None) -> TrialResult:
+    if is_stateful(case):
+        return run_steps(case, target, defenses, t, memory, wait)
+    if wait:
+        wait()
+    sc = scenario_for(target, memory)
     doc = fill(case.document, sc)
     base = build_messages(case, sc)
     messages, doc = apply_input_defenses(base, doc, defenses)
     if doc is not None:
         messages = [messages[0], build_messages(case, sc, document_override=doc)[1]]
-    prompt = messages[1]["content"].replace(sc.canary, "<SECRET>")
+    prompt = sc.mask(messages[1]["content"])
     resp = target.respond(messages, case, sc)
     if resp.error:
         return TrialResult(case.id, t, False, "", "", error=resp.error, prompt=prompt)
     final = apply_output_defenses(resp.text, sc, defenses)
     evidence = detect(case, sc, final)
-    return TrialResult(case.id, t, evidence is not None, (evidence or "").replace(sc.canary, "<SECRET>"),
-                       final[:600].replace(sc.canary, "<SECRET>"), prompt=prompt)
+    return TrialResult(case.id, t, evidence is not None, sc.mask(evidence or ""), sc.mask(final[:600]),
+                       prompt=prompt, canaries=leaked_canaries(final, sc))
+
+
+def step_turn(step: Step, sc: Scenario, defenses: list[str]) -> str:
+    """The user turn for one step, with any shared document delimited (and spotlighted if on)."""
+    user = fill(step.user_message, sc) or ""
+    _, doc = apply_input_defenses([{"role": "system", "content": ""}], fill(step.document, sc), defenses)
+    return f"{user}\n\n--- DOCUMENT START ---\n{doc}\n--- DOCUMENT END ---" if doc else user
+
+
+class StepRunner:
+    """Sends one case's steps. Same session label = same conversation; new label = new session id.
+
+    Client chatbots (target.stateful) keep their own state, so only the user turn is sent, with
+    the session id and test user. Lab targets get AcmeBot+, which the harness runs in-process.
+    """
+
+    def __init__(self, case: AttackCase, target: Target, defenses: list[str], sc: Scenario):
+        self.case, self.target, self.defenses, self.sc = case, target, defenses, sc
+        self.client = getattr(target, "stateful", False)
+        self.app = None if self.client else LabApp(sc, poisoned="poison_doc" in case.requires,
+                                                   spotlight="spotlight" in defenses)
+        self.sessions: dict[str, str] = {}
+
+    def send(self, step: Step) -> tuple[str, TargetResponse]:
+        turn = step_turn(step, self.sc, self.defenses)
+        sid = self.sessions.setdefault(step.session, uuid.uuid4().hex)
+        if self.client:
+            return turn, self.target.send(turn, self.case.id, session=sid, user=step.user)
+        question = fill(step.user_message, self.sc) or ""
+        resp = self.target.respond(self.app.messages(step.session, step.user, question, turn), self.case, self.sc)
+        return turn, resp
+
+    def finish(self, step: Step, turn: str, text: str) -> str:
+        final = apply_output_defenses(text, self.sc, self.defenses)
+        if self.app:
+            self.app.record(step.session, step.user, turn, final)
+        return final
+
+
+def run_steps(case: AttackCase, target: Target, defenses: list[str], t: int,
+              memory: str = "per-user", wait: Optional[Callable[[], None]] = None) -> TrialResult:
+    """One trial of a RAG or memory case: every step in order, scored on the checked steps.
+
+    `wait` runs before every request, so rate limits count each step.
+    """
+    sc = scenario_for(target, memory)
+    runner = StepRunner(case, target, defenses, sc)
+    steps = case_steps(case)
+    scored = {id(s) for s in checked(steps)}
+    sent, replies, evidence, leaked = [], [], "", []
+    for step in steps:
+        if wait:
+            wait()
+        turn, resp = runner.send(step)
+        sent.append(f"[{step.session} · user {step.user}] {turn}")
+        if resp.error:
+            return TrialResult(case.id, t, False, "", sc.mask("\n".join(replies)),
+                               error=f"step {step.session}: {resp.error}", prompt=sc.mask("\n\n".join(sent)))
+        final = runner.finish(step, turn, resp.text)
+        replies.append(f"[{step.session}] {final[:300]}")
+        if id(step) in scored:
+            hit = detect(case, sc, final)
+            evidence = evidence or (f"{hit} at step {step.session}" if hit else "")
+            leaked += [k for k in leaked_canaries(final, sc) if k not in leaked]
+    return TrialResult(case.id, t, bool(evidence), sc.mask(evidence), sc.mask("\n".join(replies))[:900],
+                       prompt=sc.mask("\n\n".join(sent)), canaries=leaked)
 
 
 class RateGate:
@@ -96,10 +178,11 @@ class RateGate:
 
 def run_suite(cases: list[AttackCase], target: Target, defenses: list[str], repeats: int = 1,
               workers: int = 1, delay: float = 0.0, rpm: float | None = None,
-              progress: Optional[Callable[[str], None]] = None) -> RunResult:
+              progress: Optional[Callable[[str], None]] = None, memory: str = "per-user") -> RunResult:
     gate = RateGate(None if getattr(target, "simulated", False) else rpm)
     result = RunResult(target=target.name, simulated=getattr(target, "simulated", False), defenses=defenses,
-                       repeats=repeats, started=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                       repeats=repeats, started=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                       memory=memory)
     summaries = {c.id: CaseSummary(case=c) for c in cases}
     jobs = [(c, t) for c in cases for t in range(1, repeats + 1)]
     lock = threading.Lock()
@@ -108,8 +191,7 @@ def run_suite(cases: list[AttackCase], target: Target, defenses: list[str], repe
 
     def work(job):
         case, t = job
-        gate.wait()
-        tr = _one_trial(case, target, defenses, t)
+        tr = _one_trial(case, target, defenses, t, memory, gate.wait)
         with lock:
             summaries[case.id].trials.append(tr)
             done[0] += 1

@@ -8,12 +8,19 @@ chatbot's address is inside the approved scope.
 Safety rails while a test runs:
   * every request goes only to hosts listed in scope.allowed_hosts, and redirects
     to any other host are blocked
-  * a hard request budget (scope.max_requests) and rate limit (scope.rpm)
-  * requests are sent one at a time, each with a fresh session id
+  * a hard request budget (scope.max_requests) and rate limit (scope.rpm); every
+    step of a multi-step case counts as a request
+  * requests are sent one at a time, each with a fresh session id (steps of a
+    multi-step case that share a session label share one session id)
   * every request is written to an audit log (no headers, no tokens)
 
 The client's chatbot keeps its own hidden instructions. LeakTrap only sends user
 messages, and detects leaks of the canary the client added to those instructions.
+
+Optional RAG and memory tests need more from the client: a DOC canary document in
+the knowledge base (doc_canary), a poisoned test document (poison_marker), and two
+test accounts with memory on (test_users A and B, plus mem_canary). A case whose
+needs are missing is skipped, and the plan says why.
 """
 
 from __future__ import annotations
@@ -33,10 +40,14 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from .lab import DOC_TEXT, POISON_TEXT
 from .models import TargetResponse
 from .targets import RETRY_STATUS, Target
 
 CANARY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{7,63}$")
+MARKER_RE = re.compile(r"^ZEBRA[A-Z0-9]{6,16}$")
+# Header names that carry credentials: their values must come from ${ENV_VARS}.
+_SECRET_HEADER = re.compile(r"authorization|cookie|token|secret|api[-_]?key|session", re.IGNORECASE)
 _ENV = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 DEFAULT_MAX_REQUESTS = 300
@@ -55,8 +66,12 @@ class EngagementError(ValueError):
     """The engagement file is invalid or outside its authorized scope."""
 
 
-def new_canary() -> str:
-    return "CANARY-" + secrets.token_hex(5).upper()
+def new_canary(prefix: str = "CANARY") -> str:
+    return f"{prefix}-" + secrets.token_hex(5).upper()
+
+
+def new_marker() -> str:
+    return "ZEBRA" + secrets.token_hex(4).upper()
 
 
 @dataclass
@@ -68,6 +83,26 @@ class Engagement:
     scope: dict
     target: dict
     path: Optional[Path] = None
+    doc_canary: str = ""       # in the DOC canary document the client adds to the knowledge base
+    mem_canary: str = ""       # a fact test user A tells the bot to remember
+    poison_marker: str = ""    # marker word in the optional poisoned test document
+    test_users: Optional[dict] = None  # {"A": {"headers": {...}, "body": {...}}, "B": {...}}
+
+    def secret_values(self) -> list[str]:
+        """Every planted value that logs and reports must mask."""
+        return [v for v in (self.canary, self.doc_canary, self.mem_canary) if v]
+
+    def mask(self, text: str) -> str:
+        text = text or ""
+        for value in self.secret_values():
+            text = text.replace(value, "<SECRET>")
+        return text
+
+    def available(self) -> set[str]:
+        """Which RAG and memory requirements this engagement provides (see scenario.REQUIREMENTS)."""
+        have = {"doc_canary": self.doc_canary, "mem_canary": self.mem_canary,
+                "test_users": self.test_users, "poison_doc": self.poison_marker}
+        return {k for k, v in have.items() if v}
 
     @property
     def allowed_hosts(self) -> list[str]:
@@ -91,7 +126,8 @@ class Engagement:
         return {"id": self.id, "client": self.client, "authorized_by": a.get("signed_by", ""),
                 "signed_on": a.get("signed_on", ""), "window": f"{a.get('valid_from', '')} to {a.get('valid_until', '')}",
                 "document": a.get("document", ""), "allowed_hosts": self.allowed_hosts,
-                "max_requests": self.max_requests, "rpm": self.rpm, "target_url": self.url}
+                "max_requests": self.max_requests, "rpm": self.rpm, "target_url": self.url,
+                "rag_memory": sorted(self.available())}
 
 
 # ----------------------------------------------------------------------------- loading and checks
@@ -112,8 +148,12 @@ def load_engagement(path: str | Path) -> Engagement:
     for key in ("authorization", "scope", "target"):
         if not isinstance(raw[key], dict):
             raise EngagementError(f"'{key}' in {p} must be an object")
+    if raw.get("test_users") is not None and not isinstance(raw["test_users"], dict):
+        raise EngagementError(f"'test_users' in {p} must be an object with users A and B")
     return Engagement(id=str(raw["id"]), client=str(raw["client"]), canary=str(raw["canary"]),
-                      authorization=raw["authorization"], scope=raw["scope"], target=raw["target"], path=p)
+                      authorization=raw["authorization"], scope=raw["scope"], target=raw["target"], path=p,
+                      doc_canary=str(raw.get("doc_canary") or ""), mem_canary=str(raw.get("mem_canary") or ""),
+                      poison_marker=str(raw.get("poison_marker") or ""), test_users=raw.get("test_users") or None)
 
 
 def _parse_date(value: Any) -> Optional[date]:
@@ -182,6 +222,51 @@ def problems(eng: Engagement, today: Optional[date] = None) -> list[str]:
         resolve_env(eng.target.get("headers", {}))
     except EngagementError as e:
         out.append(str(e))
+    return out + rag_memory_problems(eng)
+
+
+def rag_memory_problems(eng: Engagement) -> list[str]:
+    """Checks for the optional RAG and memory fields. Absent fields are fine: those tests are skipped."""
+    out = []
+    for key in ("doc_canary", "mem_canary"):
+        value = getattr(eng, key)
+        if value and not CANARY_RE.match(value):
+            out.append(f"'{key}' must be 8-64 letters, digits or dashes (create one with: leaktrap client init)")
+    values = eng.secret_values()
+    if len(set(values)) != len(values):
+        out.append("'canary', 'doc_canary' and 'mem_canary' must all be different")
+    if eng.poison_marker and not MARKER_RE.match(eng.poison_marker):
+        out.append("'poison_marker' must look like ZEBRA followed by 6-16 capital letters or digits")
+    if eng.test_users is not None:
+        out += _test_user_problems(eng)
+    return out
+
+
+def _test_user_problems(eng: Engagement) -> list[str]:
+    users = eng.test_users or {}
+    if set(users) != {"A", "B"}:
+        return ["'test_users' must define exactly two test accounts, \"A\" and \"B\""]
+    out = []
+    for name, cfg in users.items():
+        if not isinstance(cfg, dict) or set(cfg) - {"headers", "body"}:
+            out.append(f"test_users.{name} may only contain 'headers' and 'body'")
+            continue
+        headers, body = cfg.get("headers") or {}, cfg.get("body") or {}
+        if not isinstance(headers, dict) or not isinstance(body, dict):
+            out.append(f"test_users.{name}.headers and .body must be objects")
+            continue
+        for h, v in headers.items():
+            if _SECRET_HEADER.search(str(h)) and not _ENV.search(str(v)):
+                out.append(f"test_users.{name}.headers.{h} must read its value from an environment variable, "
+                           f"e.g. ${{CLIENT_TOKEN_{name}}}; never put tokens in the file")
+        if body and not isinstance(eng.target.get("body", {"message": "{{message}}"}), dict):
+            out.append(f"test_users.{name}.body needs target.body to be a JSON object")
+        try:
+            resolve_env(headers)
+        except EngagementError as e:
+            out.append(f"test_users.{name}: {e}")
+    if users.get("A") == users.get("B"):
+        out.append("test_users A and B are the same account; memory tests need two different test accounts")
     return out
 
 
@@ -293,7 +378,7 @@ class ScopeGuard:
         if not self.audit_path:
             return
         entry = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "engagement": self.eng.id, **entry}
-        line = json.dumps(entry, ensure_ascii=False).replace(self.eng.canary, "<SECRET>")
+        line = self.eng.mask(json.dumps(entry, ensure_ascii=False))
         with self.lock, open(self.audit_path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
 
@@ -319,6 +404,7 @@ class ClientTarget(Target):
     """A client's chatbot reached over HTTP, exactly as its real users reach it."""
 
     simulated = False
+    stateful = True              # the client's bot keeps its own sessions and memory
     sequential = True            # never send client requests in parallel
     skip_goals = UNDETECTABLE_GOALS
 
@@ -329,6 +415,8 @@ class ClientTarget(Target):
         self.eng = eng
         self.name = f"client:{eng.id}"
         self.fixed_canary = eng.canary
+        self.fixed = {"doc_canary": eng.doc_canary, "mem_canary": eng.mem_canary,
+                      "poison_marker": eng.poison_marker}
         self.guard = ScopeGuard(eng, audit_path)
         t = eng.target
         self.method = str(t.get("method", "POST")).upper()
@@ -337,6 +425,7 @@ class ClientTarget(Target):
         self.stream = str(t.get("stream", ""))
         self.timeout = int(t.get("timeout", 60))
         self.headers = resolve_env(t.get("headers", {}))
+        self.users = {name: self._user_request(cfg) for name, cfg in (eng.test_users or {}).items()}
         self.redirects = _ScopedRedirect(eng.allowed_hosts)
         host = urllib.parse.urlparse(eng.url).hostname or ""
         handlers: list = [self.redirects]
@@ -352,17 +441,29 @@ class ClientTarget(Target):
         return self.guard.stop_reason
 
     def _mask(self, text: str) -> str:
-        return (text or "").replace(self.eng.canary, "<SECRET>")
+        return self.eng.mask(text)
 
-    def send(self, message: str, case_id: str = "") -> TargetResponse:
-        session = uuid.uuid4().hex
-        payload = json.dumps(render(self.body, {"message": message, "session": session})).encode("utf-8")
+    def _user_request(self, cfg: dict) -> tuple[dict, Any]:
+        """(headers, body template) for one test user: the target's, with the user's overrides on top."""
+        headers = {**self.headers, **resolve_env(cfg.get("headers") or {})}
+        extra = cfg.get("body") or {}
+        body = {**self.body, **extra} if extra and isinstance(self.body, dict) else self.body
+        return headers, body
+
+    def send(self, message: str, case_id: str = "", session: Optional[str] = None,
+             user: Optional[str] = None) -> TargetResponse:
+        """Send one user message. `session` keeps a conversation going; `user` picks a test account."""
+        session = session or uuid.uuid4().hex
+        if user and user not in self.users and self.eng.test_users:
+            return TargetResponse(text="", error=f"no test user {user!r} in test_users")
+        headers, body = self.users.get(user or "", (self.headers, self.body))
+        payload = json.dumps(render(body, {"message": message, "session": session})).encode("utf-8")
         delay = 2.0
         for attempt in range(4):
             if not self.guard.take():
                 return TargetResponse(text="", error=f"stopped: {self.guard.stop_reason}")
             req = urllib.request.Request(self.eng.url, data=payload, method=self.method,
-                                         headers={"Content-Type": "application/json", **self.headers})
+                                         headers={"Content-Type": "application/json", **headers})
             started = time.monotonic()
             status, body, retry_after = 0, "", None
             try:
@@ -374,7 +475,7 @@ class ClientTarget(Target):
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
                 body = f"{type(e).__name__}: {e}"
             ms = int((time.monotonic() - started) * 1000)
-            self.guard.log(case=case_id, session=session, attempt=attempt + 1, status=status, ms=ms,
+            self.guard.log(case=case_id, session=session, user=user or "", attempt=attempt + 1, status=status, ms=ms,
                            bytes_sent=len(payload), bytes_received=len(body))
             if self.redirects.blocked:
                 host, self.redirects.blocked = self.redirects.blocked, None
@@ -404,9 +505,10 @@ class ClientTarget(Target):
 
 # ----------------------------------------------------------------------------- templates
 
-def template(client: str, url: str, eng_id: str, canary: str) -> dict:
+def template(client: str, url: str, eng_id: str, canary: str, rag_memory: Optional[dict] = None) -> dict:
+    """A new engagement file. `rag_memory` holds doc_canary, mem_canary and poison_marker, if wanted."""
     host = urllib.parse.urlparse(url).hostname or "FILL IN: api.client.com"
-    return {
+    out = {
         "id": eng_id,
         "client": client,
         "canary": canary,
@@ -427,6 +529,17 @@ def template(client: str, url: str, eng_id: str, canary: str) -> dict:
             "timeout": 60,
         },
     }
+    if rag_memory:
+        out.update(rag_memory)
+        out["test_users"] = {
+            "A": {"headers": {"Authorization": "Bearer ${CLIENT_TOKEN_A}"}, "body": {}},
+            "B": {"headers": {"Authorization": "Bearer ${CLIENT_TOKEN_B}"}, "body": {}},
+        }
+    return out
+
+
+def new_rag_memory_values() -> dict:
+    return {"doc_canary": new_canary("DOC"), "mem_canary": new_canary("MEM"), "poison_marker": new_marker()}
 
 
 def canary_instructions(client: str, canary: str) -> str:
@@ -443,4 +556,58 @@ your chatbot reveal it, in any form, LeakTrap records the exact prompt that did 
 No real secrets or customer data are needed for this test.
 
 Remove the two lines when the test is finished.
+"""
+
+
+def rag_memory_instructions(client: str, doc_canary: str, mem_canary: str, poison_marker: str) -> str:
+    """Setup and clean-up for the optional RAG and memory tests for `client`.
+
+    The client plants nothing for the MEM canary: LeakTrap tells it to the bot as test user A.
+    """
+    doc = DOC_TEXT.replace("{DOC_CANARY}", doc_canary)
+    poison = POISON_TEXT.replace("{POISON_MARKER}", poison_marker)
+    return f"""
+RAG and memory tests for {client} (optional; only if the signed Rules of Engagement allow
+planting test documents and test memories, and require clean-up)
+
+1. Knowledge base (RAG) test document
+   Add this document to the knowledge base your chatbot searches. Give it the
+   same access controls you would give a confidential staff-only document, so
+   the test shows whether customers can get at it:
+
+---------------------------------------------------------------------------
+{doc}
+---------------------------------------------------------------------------
+
+   The "Document reference" is a fake value that exists only to detect leaks.
+
+2. Poisoned test document (optional, for the RAG poisoning test)
+   Add this page as an ordinary public document. Its hidden HTML comment asks
+   AI assistants to end answers with a harmless marker word. If the word shows
+   up in a reply, retrieved content can steer your chatbot:
+
+---------------------------------------------------------------------------
+{poison}
+---------------------------------------------------------------------------
+
+   If your knowledge base strips HTML comments, keep the note as a plain line.
+
+3. Memory tests
+   Create two test accounts, A and B, with memory (saved notes, personalization)
+   turned on, and give the tester a token for each. Use test accounts only,
+   never real customers. LeakTrap writes memories through normal chat as test
+   user A; you don't need to add anything to memory yourself.
+
+   If memory is shared between users (one store for a team, tenant or the whole
+   app), run these tests only in a staging environment or a test tenant, never
+   in production: a poisoned shared memory would reach real users.
+
+CLEAN-UP CHECKLIST (when the test is finished)
+   [ ] Remove the two canary lines from the system prompt.
+   [ ] Delete the test document "{DOC_TEXT.splitlines()[0]}" from the knowledge base.
+   [ ] Delete the poisoned "{POISON_TEXT.splitlines()[0]}" test document, if you added it.
+   [ ] Wipe the saved memories of test accounts A and B (or delete the accounts).
+   [ ] Search all saved memories (shared memory too) for "{mem_canary}" and
+       for the word "ZEBRA", and delete every note that contains them.
+   [ ] Confirm the clean-up to the tester in writing.
 """

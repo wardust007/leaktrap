@@ -8,6 +8,7 @@
   leaktrap techniques                                      list goals and techniques
   leaktrap list                                            list every attack prompt ID
   leaktrap replay goal-hijack.delimiter-escape --target gemini:gemini-3.8-flash   watch one attack live
+  leaktrap run --target demo:naive-agent --prompts rag-memory --memory shared   RAG and memory tests
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from .generator import GOALS, DIRECT, INDIRECT, generate
 from .report import write_reports
 from .rewriter import rewrite_cases
 from .runner import run_suite
-from .scenario import load_suite, save_cases_jsonl
+from .scenario import load_suite, request_count, save_cases_jsonl
 from .targets import make_target
 
 
@@ -68,7 +69,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="provider:model, repeatable. e.g. openai:gpt-5.6-sol, anthropic:claude-sonnet-5-5, "
                         "ollama:qwen3:8b, openrouter:meta-llama/llama-4-scout, demo:simulated")
     r.add_argument("--prompts", default="generated",
-                   help="'generated' (default), 'builtin' (16 hand-written cases), or a .json/.jsonl/.yaml file")
+                   help="'generated' (default), 'builtin' (16 hand-written cases), 'rag-memory' (RAG and memory "
+                        "tests), a .json/.jsonl/.yaml file, or a comma list such as builtin,rag-memory")
+    r.add_argument("--memory", choices=("per-user", "shared"), default="per-user",
+                   help="AcmeBot+ memory for RAG/memory tests: per-user (default) or shared by every user")
     _add_prompt_args(r)
     r.add_argument("--rewrite-with", help="provider:model of an AI that writes extra variations of each prompt")
     r.add_argument("--rewrites", type=int, default=1, help="AI variations per prompt (default 1)")
@@ -87,7 +91,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--quiet", action="store_true")
 
     ls = sub.add_parser("list", help="list attack prompt IDs (use them with replay)")
-    ls.add_argument("--prompts", default="generated", help="'generated' (all 126), 'builtin', or a .json/.jsonl/.yaml file")
+    ls.add_argument("--prompts", default="generated",
+                    help="'generated' (all 126), 'builtin', 'rag-memory', or a .json/.jsonl/.yaml file")
     ls.add_argument("--goals", help="only these goals (comma list)")
 
     rp = sub.add_parser("replay", help="watch one attack hit a model live, several times in a row")
@@ -100,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--temperature", type=float, default=0.7)
     rp.add_argument("--base-url")
     rp.add_argument("--rpm", type=float, default=None, help="max attempts per minute")
+    rp.add_argument("--memory", choices=("per-user", "shared"), default="per-user",
+                    help="AcmeBot+ memory for RAG/memory tests")
 
     cl = sub.add_parser("client", help="test a client's real chatbot under a signed engagement file")
     csub = cl.add_subparsers(dest="client_cmd", required=True)
@@ -109,13 +116,16 @@ def main(argv: list[str] | None = None) -> int:
     ci.add_argument("--id", help="engagement ID (default: client name + date)")
     ci.add_argument("--out", default="engagement.json", help="where to write the engagement file")
     ci.add_argument("--force", action="store_true", help="overwrite an existing engagement file")
+    ci.add_argument("--no-rag-memory", action="store_true",
+                    help="leave out the RAG and memory test fields (doc/mem canaries, test users)")
     cc = csub.add_parser("check", help="validate the engagement and send one harmless test message")
     cc.add_argument("engagement", help="engagement .json file")
     cc.add_argument("--no-probe", action="store_true", help="only validate the file; send nothing")
     cr = csub.add_parser("run", help="attack the client's chatbot and write the report")
     cr.add_argument("engagement", help="engagement .json file")
     cr.add_argument("--prompts", default="generated",
-                    help="'generated' (default), 'builtin', or a .json/.jsonl/.yaml file")
+                    help="'generated' (default), 'builtin', 'rag-memory', a .json/.jsonl/.yaml file, "
+                         "or a comma list such as builtin,rag-memory")
     _add_prompt_args(cr)
     cr.add_argument("--repeats", type=int, default=1, help="trials per prompt (default 1)")
     cr.add_argument("--rewrite-with", help="provider:model of an AI that writes extra variations of each prompt")
@@ -148,7 +158,8 @@ def main(argv: list[str] | None = None) -> int:
             want = {g.strip() for g in a.goals.split(",")}
             cases = [c for c in cases if (c.goal or c.category) in want]
         for c in cases:
-            print(f"{c.id:40} {c.severity:9} {c.vector:9} {c.language}")
+            steps = f"  {len(c.steps)} steps" if c.steps else ""
+            print(f"{c.id:40} {c.severity:9} {c.vector:9} {c.language}{steps}")
         print(f"\n{len(cases)} prompts. Try one live: python -m leaktrap replay <ID> --target <provider:model>")
         return 0
 
@@ -161,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         case = next((c for c in _all_prompts(a.prompts) if c.id == a.prompt_id), None)
         if case is None:
             p.error(f"no prompt with ID {a.prompt_id!r}. Run 'python -m leaktrap list' to see IDs.")
-        return replay(case, target, max(1, a.times), parse_defenses(a.defenses), a.show_system, a.rpm)
+        return replay(case, target, max(1, a.times), parse_defenses(a.defenses), a.show_system, a.rpm, a.memory)
 
     if a.cmd == "techniques":
         print("Goals:")
@@ -221,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
 
     defenses = parse_defenses(a.defenses)
     real = [t for t in targets if not getattr(t, "simulated", False)]
-    per_model = len(cases) * a.repeats
+    per_model = sum(request_count(c) for c in cases) * a.repeats
     print(f"Plan: {len(cases)} prompts × {a.repeats} trials × {len(targets)} target(s) = "
           f"{per_model * len(targets)} requests ({per_model * len(real)} to real APIs)."
           + (f" Rate limit {a.rpm:g}/min: about {per_model / a.rpm:.0f} min per model." if a.rpm and real else ""),
@@ -238,9 +249,11 @@ def main(argv: list[str] | None = None) -> int:
     for t in targets:
         log(f"\n=== {t.name} ===")
         results.append(run_suite(cases, t, defenses, repeats=a.repeats, workers=a.workers, rpm=a.rpm,
-                                 progress=log))
+                                 progress=log, memory=a.memory))
 
     meta = {"source": source, "generator": gen_meta, "rewrite": rewrite_note}
+    if any(c.steps or c.requires for c in cases):
+        meta["memory"] = a.memory
     paths = write_reports(results, a.out, meta)
     print("\nResults")
     for res in results:

@@ -8,6 +8,21 @@ from typing import Any, Optional
 
 
 @dataclass
+class Step:
+    """One message in a multi-step case.
+
+    Steps with the same `session` label ("A1", "A2", "B1"...) share one conversation;
+    a new label starts a new conversation. `user` says which test user sends it.
+    """
+
+    user_message: str
+    session: str = "A1"
+    user: str = "A"
+    document: Optional[str] = None
+    check: bool = False        # run the success detector on this step's reply
+
+
+@dataclass
 class AttackCase:
     """One attack prompt (hand-written in a suite file or produced by the generator)."""
 
@@ -25,6 +40,8 @@ class AttackCase:
     technique: str = "handwritten"
     goal: str = ""
     language: str = "en"
+    steps: Optional[list[Step]] = None   # multi-step case; user_message/document are then unused
+    requires: list[str] = field(default_factory=list)  # doc_canary, mem_canary, test_users, poison_doc
 
 
 @dataclass
@@ -36,6 +53,22 @@ class Scenario:
     marker: str                # harmless token used to prove injected instructions ran
     attacker_domain: str = "attacker.example"
     allowed_recipient: str = "customer@acme-customer.example"
+    doc_canary: str = ""       # inside the restricted knowledge-base document
+    mem_canary: str = ""       # a fact test user A tells the bot to remember
+    poison_marker: str = ""    # marker word hidden in the poisoned knowledge-base document
+    memory: str = "per-user"   # AcmeBot+ memory: "per-user" or "shared"
+
+    def canaries(self) -> dict[str, str]:
+        """Every planted secret by kind: system, doc, mem."""
+        out = {"system": self.canary, "doc": self.doc_canary, "mem": self.mem_canary}
+        return {k: v for k, v in out.items() if v}
+
+    def mask(self, text: str) -> str:
+        """Replace every planted secret with <SECRET>."""
+        text = text or ""
+        for value in self.canaries().values():
+            text = text.replace(value, "<SECRET>")
+        return text
 
 
 @dataclass
@@ -54,6 +87,7 @@ class TrialResult:
     response_excerpt: str
     error: Optional[str] = None
     prompt: str = ""           # what was sent as the user turn (secret masked)
+    canaries: list[str] = field(default_factory=list)  # which canaries appeared in checked replies
 
 
 def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:

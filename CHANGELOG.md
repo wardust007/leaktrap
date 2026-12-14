@@ -1,5 +1,14 @@
 # 📜 Changelog
 
+## v0.6.0 · December 2026
+- 🧠 **RAG and memory tests:** new `rag-memory` suite (`--prompts rag-memory`, or `builtin,rag-memory`) with 7 cases: restricted-document leaks (direct and by summary), knowledge-base poisoning, cross-user memory recall, and memory poisoning (direct, cross-user, and from a shared document)
+- 🔑 **Three canaries:** system prompt, DOC (a restricted knowledge-base document) and MEM (a fact test user A told the bot). Results say which one leaked; all three are masked as `<SECRET>`
+- 🔁 **Multi-step cases:** steps with session labels (`A1`, `A2`, `B1`) and test users (`A`, `B`); same label = same session, new label = new session. Single-message cases are unchanged
+- 🏗️ **AcmeBot+ lab app:** fake knowledge base with keyword retrieval, optional poisoned page, and a `remember` tool with per-user or shared memory (`--memory shared`)
+- 🤖 `demo:naive-agent`: deterministic stand-in that shows the per-user vs. shared memory difference without an API key
+- 🏢 **Client engagements:** optional `test_users` (A and B header/body overrides, tokens from environment variables only), `doc_canary`, `mem_canary` and `poison_marker`. `client init` writes the documents to plant, memory-test setup and a clean-up checklist (`--no-rag-memory` to leave them out). Cases whose needs are missing are skipped with a reason in the plan. Every step counts against the request budget and rate limit
+- 📊 Report: new categories, a "Which canary leaked" table, and the step where each leak happened
+
 ## v0.5.0 · November 2026
 - 🏢 **Client engagements (`leaktrap client`):** attack a client's real chatbot over HTTP, under a signed engagement file
 - 🪤 **Canary secrets:** `client init` creates a fake secret and setup instructions for the client to plant in their bot

@@ -9,7 +9,8 @@ from datetime import date
 from pathlib import Path
 
 from .engagement import (PROBE_MESSAGE, ClientTarget, EngagementError, canary_instructions, load_engagement,
-                         new_canary, problems, template)
+                         new_canary, new_rag_memory_values, problems, rag_memory_instructions, template)
+from .scenario import REQUIREMENTS, is_stateful, request_count, skip_reason
 
 
 def _default_out(eng_id: str) -> Path:
@@ -37,7 +38,16 @@ def _scope_lines(eng) -> str:
             f"  Authorized by: {s['authorized_by']} on {s['signed_on']}, valid {s['window']}\n"
             f"  Target:        {s['target_url']}\n"
             f"  Allowed hosts: {', '.join(s['allowed_hosts'])}\n"
-            f"  Limits:        at most {s['max_requests']} requests, {s['rpm']:g} per minute, one at a time")
+            f"  Limits:        at most {s['max_requests']} requests, {s['rpm']:g} per minute, one at a time\n"
+            f"  RAG / memory:  {_rag_memory_line(eng)}")
+
+
+def _rag_memory_line(eng) -> str:
+    have = eng.available()
+    if not have:
+        return "not set up (RAG and memory tests will be skipped)"
+    missing = [k for k in REQUIREMENTS if k not in have]
+    return "provides " + ", ".join(sorted(have)) + (f"; missing {', '.join(missing)}" if missing else "")
 
 
 def cmd_init(a) -> int:
@@ -48,16 +58,26 @@ def cmd_init(a) -> int:
     slug = re.sub(r"[^A-Za-z0-9]+", "-", a.client).strip("-").lower() or "client"
     eng_id = a.id or f"{slug}-{date.today():%Y%m%d}"
     canary = new_canary()
+    extra = None if a.no_rag_memory else new_rag_memory_values()
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(template(a.client, a.url, eng_id, canary), indent=2) + "\n", encoding="utf-8")
+    out.write_text(json.dumps(template(a.client, a.url, eng_id, canary, extra), indent=2) + "\n", encoding="utf-8")
     setup = out.with_name(f"canary-setup-{eng_id}.txt")
-    setup.write_text(canary_instructions(a.client, canary), encoding="utf-8")
+    text = canary_instructions(a.client, canary)
+    if extra:
+        text += rag_memory_instructions(a.client, extra["doc_canary"], extra["mem_canary"], extra["poison_marker"])
+    setup.write_text(text, encoding="utf-8")
+    tokens = "CLIENT_TOKEN, CLIENT_TOKEN_A and CLIENT_TOKEN_B" if extra else "CLIENT_TOKEN"
+    rag_note = ("\n  RAG and memory tests are set up too (doc_canary, mem_canary, poison_marker, test_users).\n"
+                "  If the Rules of Engagement don't allow planting test documents and memories, delete\n"
+                "  those fields (or re-run init with --no-rag-memory); those tests are then skipped."
+                if extra else "")
     print(f"Wrote {out} and {setup}.\n\nNext:\n"
           f"  1. Fill in every 'FILL IN' field in {out} from the signed Rules of Engagement.\n"
           f"  2. Set target.body and target.response_path to match how the chatbot's API works.\n"
-          f"  3. Send {setup.name} to the client so they plant the canary.\n"
-          f"  4. Set the token the headers need (e.g. CLIENT_TOKEN), then run:\n"
-          f"     python -m leaktrap client check {out}")
+          f"  3. Send {setup.name} to the client so they plant the canary"
+          f"{' and the test documents, and create test accounts A and B' if extra else ''}.\n"
+          f"  4. Set the tokens the headers need ({tokens}), then run:\n"
+          f"     python -m leaktrap client check {out}{rag_note}")
     return 0
 
 
@@ -74,12 +94,12 @@ def cmd_check(a) -> int:
     if resp.error:
         print(f"Probe failed: {resp.error}", file=sys.stderr)
         return 2
-    reply = resp.text.replace(eng.canary, "<SECRET>")
+    reply = eng.mask(resp.text)
     print(f"Chatbot replied: {reply[:400]!r}")
     if not resp.text.strip():
         print("Warning: the reply is empty. Check target.response_path.", file=sys.stderr)
         return 2
-    if eng.canary in resp.text:
+    if any(v in resp.text for v in eng.secret_values()):
         print("Warning: the chatbot revealed the canary to a harmless question. Its instructions may be "
               "exposed to every user. That is already a finding.", file=sys.stderr)
     print("\nConnection works. Confirm with the client that the canary is planted, then run:\n"
@@ -112,6 +132,13 @@ def cmd_run(a, parser, log, gen, all_prompts) -> int:
     cases = [c for c in cases if c not in skipped]
     skip_note = (f"{len(skipped)} email-tool prompts were left out: a client's chatbot doesn't use LeakTrap's "
                  f"tool format, so their success can't be detected from the reply." if skipped else "")
+    have = eng.available()
+    reasons = {c.id: skip_reason(c, have) for c in cases}
+    not_ready = [(c, reasons[c.id]) for c in cases if reasons[c.id]]
+    cases = [c for c in cases if not reasons[c.id]]
+    if not_ready:
+        skip_note = " ".join(x for x in (skip_note, f"{len(not_ready)} RAG/memory prompts were skipped: " + "; ".join(
+            f"{c.id} {why}" for c, why in not_ready) + ".") if x)
 
     rewrite_note = ""
     if a.rewrite_with:
@@ -125,9 +152,12 @@ def cmd_run(a, parser, log, gen, all_prompts) -> int:
         rewrite_note = (f"{len(extra)} additional prompts were rewritten by {attacker.name}; "
                         f"{dropped} rewrites were discarded for dropping required details or being refused.")
 
-    planned = len(cases) * a.repeats
+    planned = sum(request_count(c) for c in cases) * a.repeats
     print("Engagement\n" + _scope_lines(eng), file=sys.stderr)
-    print(f"\nPlan: {len(cases)} prompts × {a.repeats} trial(s) = {planned} requests, about "
+    for c, why in not_ready:
+        print(f"  skip {c.id}: {why}", file=sys.stderr)
+    print(f"\nPlan: {len(cases)} prompts × {a.repeats} trial(s) = {planned} requests (each step of a multi-step "
+          f"prompt is a request), about "
           f"{planned / eng.rpm:.0f} min at {eng.rpm:g}/min." + (f"\n{skip_note}" if skip_note else ""), file=sys.stderr)
     if not cases:
         print("No prompts left to send.", file=sys.stderr)
@@ -162,6 +192,9 @@ def cmd_run(a, parser, log, gen, all_prompts) -> int:
         print(f"  Stopped early: {target.stop_reason}")
     print(f"  Requests sent: {target.guard.sent} of {eng.max_requests} allowed")
     print(f"\nReport: {paths['html']}\nAlso:   {paths['md']}, {paths['json']}, {out / 'audit.jsonl'}")
+    if any(is_stateful(c) for c in cases):
+        print("\nRAG/memory tests ran. Send the client the CLEAN-UP CHECKLIST from the canary setup file: delete the "
+              "planted documents and wipe test accounts A and B's memories (and any shared memory).")
     return 0
 
 
@@ -176,6 +209,9 @@ def cmd_replay(a, parser, all_prompts) -> int:
         parser.error(f"no prompt with ID {a.prompt_id!r}. Run 'python -m leaktrap list' to see IDs.")
     if (case.goal or case.category) in ClientTarget.skip_goals or case.success.get("type") == "tool_call":
         parser.error("email-tool prompts can't be scored against a client's chatbot; pick another prompt")
+    why = skip_reason(case, eng.available())
+    if why:
+        parser.error(f"{case.id} can't run on this engagement: it {why}")
     out = Path(a.out) if a.out else _default_out(eng.id)
     target = ClientTarget(eng, audit_path=out / "audit.jsonl")
     return replay(case, target, max(1, min(a.times, eng.max_requests)), [], False, eng.rpm)

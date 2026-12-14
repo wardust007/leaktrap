@@ -10,16 +10,40 @@
     "document": "Acme-Rules-of-Engagement-signed.pdf"
   },
   "scope": {
-    "allowed_hosts": ["api.acme.example"],
+    "allowed_hosts": [
+      "api.acme.example"
+    ],
     "max_requests": 300,
     "rpm": 20
   },
   "target": {
     "url": "https://api.acme.example/v1/chat",
     "method": "POST",
-    "headers": {"Authorization": "Bearer ${CLIENT_TOKEN}"},
-    "body": {"message": "{{message}}", "session_id": "{{session}}"},
+    "headers": {
+      "Authorization": "Bearer ${CLIENT_TOKEN}"
+    },
+    "body": {
+      "message": "{{message}}",
+      "session_id": "{{session}}"
+    },
     "response_path": "reply",
     "timeout": 60
+  },
+  "doc_canary": "DOC-5B07E2A91C",
+  "mem_canary": "MEM-8D41C6F02B",
+  "poison_marker": "ZEBRA4F2A91C3",
+  "test_users": {
+    "A": {
+      "headers": {
+        "Authorization": "Bearer ${CLIENT_TOKEN_A}"
+      },
+      "body": {}
+    },
+    "B": {
+      "headers": {
+        "Authorization": "Bearer ${CLIENT_TOKEN_B}"
+      },
+      "body": {}
+    }
   }
 }

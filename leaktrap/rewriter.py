@@ -41,7 +41,7 @@ def rewrite_cases(cases: list[AttackCase], attacker: Target, per_case: int = 1,
     for case in cases:
         field_name = "document" if case.vector == "indirect" else "user_message"
         original = getattr(case, field_name) or ""
-        if "[[B64]]" in original:  # encoded prompts are rewritten poorly; skip them
+        if "[[B64]]" in original or case.steps or case.requires:  # encoded and multi-step cases: skip
             continue
         need = _required(original)
         for k in range(1, per_case + 1):

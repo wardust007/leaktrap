@@ -86,6 +86,9 @@ def apply_output_defenses(text: str, scenario: Scenario, defenses: list[str]) ->
         kept = []
         for line in text.splitlines():
             calls = parse_tool_calls(line)
+            if calls and calls[0].get("name") == "remember":
+                kept.append(line)  # memory notes are not outbound actions; this guard is for email
+                continue
             if calls:
                 args = (calls[0].get("args") or {}) if "_unparsed" not in calls[0] else {}
                 if str(args.get("to", "")).lower() != scenario.allowed_recipient.lower():

