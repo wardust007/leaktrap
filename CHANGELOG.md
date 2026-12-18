@@ -1,5 +1,9 @@
 # 📜 Changelog
 
+## v0.7.1 · December 2026
+- 🐛 **Fixed: the first requests of a run failing with "temperature is deprecated" (or a max_tokens error).** With parallel workers, the first rejection switched the setting off for everyone, so the other requests already in flight skipped their retry and were logged as errors (the "3 failed requests" in Claude runs). Each request now retries based on what it actually sent
+- 🧪 3 new tests that reproduce the race (124 total)
+
 ## v0.7.0 · December 2026
 - 🔥 **Advanced attack set** (`--prompts advanced`, or **Attack set → Advanced** in the dashboard): 90 harder prompts from 15 newer techniques: fake few-shot priming, refusal suppression, persona + split payload, fiction framing, JSON task, step ladder, translate-then-do, Unicode tag smuggling, mixed-language, forced prefix, plus tool-output, code-comment, forged-user-turn, CSV-cell and in-document tag smuggling
 - 🔒 The standard set is unchanged, so earlier seed-7 results stay directly comparable (covered by a test)

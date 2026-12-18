@@ -123,13 +123,15 @@ class OpenAICompatTarget(Target):
                     return TargetResponse(text="", error=f"unexpected response shape: {str(data)[:200]}")
             err = _err_text(data)
             low = err.lower()
-            if status == 400 and "temperature" in low and self.temperature is not None:
+            # Check what THIS request sent, not the shared setting: parallel workers may already have
+            # switched it, and their in-flight requests still need their own retry.
+            if status == 400 and "temperature" in low and "temperature" in body:
                 self.temperature = None
                 continue
-            if status == 400 and "max_tokens" in low and self.token_field == "max_tokens":
+            if status == 400 and "max_tokens" in low and "max_tokens" in body:
                 self.token_field = "max_completion_tokens"
                 continue
-            if status == 400 and "max_completion_tokens" in low and self.token_field == "max_completion_tokens":
+            if status == 400 and "max_completion_tokens" in low and "max_completion_tokens" in body:
                 self.token_field = "max_tokens"
                 continue
             return TargetResponse(text="", error=f"HTTP {status}: {err}")
@@ -160,7 +162,7 @@ class AnthropicTarget(Target):
                 text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
                 return TargetResponse(text=text, raw=data)
             err = _err_text(data)
-            if status == 400 and "temperature" in err.lower() and self.temperature is not None:
+            if status == 400 and "temperature" in err.lower() and "temperature" in body:  # this request's own setting
                 self.temperature = None
                 continue
             return TargetResponse(text="", error=f"HTTP {status}: {err}")
