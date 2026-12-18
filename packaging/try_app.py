@@ -1,7 +1,7 @@
 """Smoke-test a built desktop app like a user would: open the dashboard, launch an attack,
 get the report, press Quit.  Usage: python packaging/try_app.py <path to app binary> <port>"""
 import json, os, subprocess, sys, tempfile, time, urllib.request
-exe, port = sys.argv[1], int(sys.argv[2])
+exe, port = os.path.abspath(sys.argv[1]), int(sys.argv[2])
 home = tempfile.mkdtemp()
 env = dict(os.environ, HOME=home, USERPROFILE=home)
 p = subprocess.Popen([exe, "ui", "--no-browser", "--port", str(port)], cwd=os.path.abspath(os.sep), env=env)
