@@ -48,7 +48,7 @@ jobs:
           case "${{ runner.os }}" in
             Windows) cp dist/LeakTrap.exe "out/${{ matrix.asset }}" ;;
             macOS)   ditto -c -k --keepParent dist/LeakTrap.app "out/${{ matrix.asset }}" ;;
-            Linux)   tar -czf "out/${{ matrix.asset }}" -C dist LeakTrap ;;
+            Linux)   cp packaging/icon/LeakTrap.png dist/ && tar -czf "out/${{ matrix.asset }}" -C dist LeakTrap LeakTrap.png ;;
           esac
       - uses: actions/upload-artifact@v4
         with:

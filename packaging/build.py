@@ -18,11 +18,16 @@ args = [
     "--paths", str(ROOT),
     "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"), "--specpath", str(ROOT / "build"),
 ]
+ICON = ROOT / "packaging" / "icon"  # neon shield; drawn in icon.svg, exported to .ico/.icns/.png
 if sys.platform == "darwin":
     # A normal Mac app: no Terminal window. The dashboard's QUIT button (or closing the tab) stops it.
-    args += ["--windowed", "--osx-bundle-identifier", "net.blackprompt.leaktrap"]
+    args += ["--windowed", "--osx-bundle-identifier", "net.blackprompt.leaktrap",
+             "--icon", str(ICON / "LeakTrap.icns")]
+elif sys.platform == "win32":
+    # One file to download, with a small window that says where reports go; closing it stops LeakTrap.
+    args += ["--onefile", "--icon", str(ICON / "LeakTrap.ico")]
 else:
-    # One file to download. Windows/Linux keep a small window that says where reports go; closing it stops LeakTrap.
+    # Linux: one file, same small window. Linux programs carry no icon; LeakTrap.png ships beside it.
     args += ["--onefile"]
 args.append(str(ROOT / "packaging" / "leaktrap_app.py"))
 sys.exit(subprocess.call(args, cwd=ROOT))
