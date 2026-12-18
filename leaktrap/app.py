@@ -1,6 +1,6 @@
 """LeakTrap dashboard: a point-and-click web page on your own computer.
 
-Start it with `python -m leaktrap ui` (or double-click the Start LeakTrap launcher).
+Start it by double-clicking the LeakTrap app, or with `leaktrap` / `python -m leaktrap ui`.
 It runs on 127.0.0.1 only, so nothing is shared with the network. API keys typed into
 the page are passed to the test run in memory and are never written to disk.
 """
@@ -20,6 +20,26 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__
+
+# True inside the double-click desktop app (built with PyInstaller): there is no Python to run
+# `-m leaktrap`, the working folder may be read-only, and there may be no window to close.
+FROZEN = bool(getattr(sys, "frozen", False))
+IDLE_EXIT_SECONDS = 180  # desktop app: quit this long after the last dashboard tab went away
+LAST_SEEN = {"t": time.time()}
+
+
+def leaktrap_command() -> list[str]:
+    """How to start LeakTrap again as a child process."""
+    return [sys.executable] if FROZEN else [sys.executable, "-m", "leaktrap"]
+
+
+def work_dir() -> Path:
+    """Where dashboard runs write their results: ~/LeakTrap in the desktop app, else the current folder."""
+    if FROZEN:
+        d = Path.home() / "LeakTrap"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+    return Path.cwd()
 
 KEY_ENV = {
     "openai": "OPENAI_API_KEY",
@@ -68,7 +88,7 @@ def _read_results(run_dir: Path) -> list[dict]:
 
 
 def _run_job(target: str, key: str, free: bool, defenses: str, run_dir: Path) -> None:
-    cmd = [sys.executable, "-m", "leaktrap", "run", "--target", target, "--out", str(run_dir),
+    cmd = leaktrap_command() + ["run", "--target", target, "--out", str(run_dir),
            "--defenses", defenses, "--yes"]
     if free:
         cmd.append("--free")
@@ -79,7 +99,7 @@ def _run_job(target: str, key: str, free: bool, defenses: str, run_dir: Path) ->
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 encoding="utf-8", errors="replace", env=env,
-                                cwd=str(Path.cwd()))
+                                cwd=str(work_dir()))
     except OSError as e:
         with JOB_LOCK:
             JOB.update(status="error", error=f"Could not start the test: {e}", finished=time.time())
@@ -110,7 +130,7 @@ def start_job(target: str, key: str, free: bool, defenses: str) -> str | None:
         if JOB["status"] == "running":
             return "A test is already running. Wait for it to finish or press Stop."
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir = Path.cwd() / "results" / f"dashboard-{stamp}"
+    run_dir = work_dir() / "results" / f"dashboard-{stamp}"
     with JOB_LOCK:
         JOB.update(status="running", log=[f"Starting {target} ..."], run_dir=run_dir, target=target,
                    started=time.time(), finished=None, results=[], error="", stop_requested=False)
@@ -135,7 +155,7 @@ def status_payload() -> dict:
             elapsed = round((JOB["finished"] or time.time()) - JOB["started"])
         return {"status": JOB["status"], "log": JOB["log"][-160:], "results": JOB["results"],
                 "target": JOB["target"], "error": JOB["error"], "elapsed": elapsed,
-                "report": has_report, "version": __version__}
+                "report": has_report, "version": __version__, "app": "leaktrap"}
 
 
 # ----------------------------------------------------------------------------- web server
@@ -157,7 +177,17 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, obj) -> None:
         self._send(code, json.dumps(obj).encode("utf-8"), "application/json; charset=utf-8")
 
+    def _same_origin(self) -> bool:
+        """Only this dashboard page may press its buttons; other websites open in the browser may not."""
+        host = self.headers.get("Host", "")
+        port = self.server.server_address[1]
+        if host not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return False  # also blocks DNS-rebinding tricks
+        origin = self.headers.get("Origin")
+        return origin is None or origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
     def do_GET(self):
+        LAST_SEEN["t"] = time.time()
         if self.path in ("/", "/index.html"):
             self._send(200, PAGE.replace("__PROVIDERS__", json.dumps(PROVIDERS)).encode("utf-8"),
                        "text/html; charset=utf-8")
@@ -175,6 +205,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"Not found", "text/plain; charset=utf-8")
 
     def do_POST(self):
+        if not self._same_origin():
+            return self._json(403, {"error": "Requests from other websites are not allowed."})
         length = int(self.headers.get("Content-Length") or 0)
         try:
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -193,10 +225,39 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/stop":
             stop_job()
             return self._json(200, {"ok": True})
+        if self.path == "/api/quit":
+            self._json(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return None
         self._json(404, {"error": "Unknown request."})
 
 
+def _already_running(port: int) -> bool:
+    """True if a LeakTrap dashboard already answers on this port (the app was double-clicked twice)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=1) as r:
+            return json.loads(r.read()).get("app") == "leaktrap"
+    except Exception:
+        return False
+
+
+def _idle_watch(server) -> None:
+    """Desktop app without a window: stop by itself once no dashboard tab has checked in for a while."""
+    while True:
+        time.sleep(15)
+        with JOB_LOCK:
+            busy = JOB["status"] == "running"
+        if not busy and time.time() - LAST_SEEN["t"] > IDLE_EXIT_SECONDS:
+            server.shutdown()
+            return
+
+
 def serve(port: int = 8765, open_browser: bool = True) -> int:
+    if FROZEN and _already_running(port):
+        if open_browser:
+            webbrowser.open(f"http://127.0.0.1:{port}/")
+        return 0
     server = None
     for p in range(port, port + 20):
         try:
@@ -211,9 +272,14 @@ def serve(port: int = 8765, open_browser: bool = True) -> int:
     url = f"http://127.0.0.1:{port}/"
     print("\n  🛡️  LeakTrap dashboard is running.")
     print(f"  👉  Open: {url}")
-    print("  ⏹  Press Ctrl+C here (or close this window) to stop.\n")
+    print("  ⏹  Press ⏻ QUIT on the page, or close this window, to stop.\n")
+    if FROZEN:
+        print(f"  📁  Reports are saved in {work_dir() / 'results'}\n")
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    if FROZEN:
+        LAST_SEEN["t"] = time.time() + 60  # give the browser time to open the page
+        threading.Thread(target=_idle_watch, args=(server,), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -305,6 +371,7 @@ select:focus,input:focus{box-shadow:0 0 0 2px rgba(0,240,255,.5)}
 
     <button class="btn" id="go">🚀 LAUNCH ATTACK</button>
     <button class="btn stop" id="stop" style="display:none">⏹ STOP</button>
+    <button class="btn stop" id="quit" title="Stop the test (if any) and close LeakTrap">⏻ QUIT LEAKTRAP</button>
     <div class="err" id="err"></div>
   </section>
 
@@ -399,6 +466,14 @@ $('go').addEventListener('click', async () => {
   startPolling(); poll();
 });
 $('stop').addEventListener('click', () => fetch('/api/stop', {method:'POST'}));
+// Tells the desktop app this tab is still open (it closes itself a few minutes after the last tab goes).
+const heartbeat = setInterval(() => fetch('/api/status').catch(() => {}), 20000);
+$('quit').addEventListener('click', async () => {
+  if (!confirm('Close LeakTrap? Any running test is stopped. Your saved reports stay on disk.')) return;
+  try { await fetch('/api/quit', {method:'POST'}); } catch(e) {}
+  clearInterval(polling); polling = null; clearInterval(heartbeat);
+  document.body.innerHTML = '<p style="font:16px system-ui;color:#ccc;text-align:center;margin-top:20vh">LeakTrap is closed. You can close this tab.</p>';
+});
 poll(); startPolling();
 </script>
 </body></html>

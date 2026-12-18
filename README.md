@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#-quick-start-5-minutes">🚀 Quick start</a> ·
+  <a href="#-quick-start">🚀 Quick start</a> ·
   <a href="#-run-it-for-free">💸 Free options</a> ·
   <a href="#-how-it-works">🧠 How it works</a> ·
   <a href="#-the-attack-arsenal">🧨 Attacks</a> ·
@@ -42,74 +42,51 @@ AI chatbots are given **hidden instructions** and often **secrets**: API keys, i
 
 ---
 
-## 🚀 Quick start (no typing, no coding)
+## 🚀 Quick start
 
-**You need:** [Python 3.10+](https://www.python.org/downloads/). That's it. LeakTrap uses only plain Python, so nothing else gets installed.
+**Nothing to install. No Python, no terminal.**
 
-> 🪟 **Windows:** in the Python installer, tick **"Add python.exe to PATH"** first.
+**1️⃣ Download the app for your computer**
 
-**1️⃣ Download LeakTrap**
+| 🪟 Windows | 🍎 Mac (Apple silicon) | 🐧 Linux |
+|---|---|---|
+| [**LeakTrap-Windows.exe**](https://github.com/wardust007/leaktrap/releases/latest/download/LeakTrap-Windows.exe) | [**LeakTrap-Mac.zip**](https://github.com/wardust007/leaktrap/releases/latest/download/LeakTrap-Mac.zip) | [**LeakTrap-Linux.tar.gz**](https://github.com/wardust007/leaktrap/releases/latest/download/LeakTrap-Linux.tar.gz) |
 
-Click the green **`<> Code`** button at the top of this page → **Download ZIP** → right-click the file → **Extract All**.
+**2️⃣ Double-click it** 🖱️
 
-**2️⃣ Double-click the launcher** 🖱️
+The **🛡️ LeakTrap dashboard** opens in your browser by itself.
 
-| 🪟 Windows | 🍎 Mac |
-|---|---|
-| **`Start LeakTrap.bat`** | **`Start LeakTrap.command`** |
-
-Your browser opens the **🛡️ LeakTrap dashboard** by itself. Leave the black window open while you use it. Close it to stop.
+> **First time only:** the app isn't signed yet, so your computer asks once.
+> 🪟 Windows: **More info → Run anyway**. 🍎 Mac: double-click the zip, drag **LeakTrap** to Applications, open it; if macOS blocks it, go to **System Settings → Privacy & Security → Open Anyway**.
 
 **3️⃣ Pick a model and press 🚀 LAUNCH ATTACK**
 
 - 🧪 **Practice mode** works immediately, with no key. It uses a built-in stand-in chatbot, so you can see a full report right away.
 - 🟢 **Google Gemini** and 🟣 **Groq** are free. Paste a free key (the box tells you where to get one) and test a real AI.
-- 📊 Results appear as a **scoreboard**: attack success rate, a margin-of-error bar, and a button to open the full report.
+- 📊 Results appear as a **scoreboard**, with a button to open the full report. Reports are saved in a **LeakTrap** folder in your home folder.
 
-That's it. ✅
+When you're done, press **⏻ QUIT LEAKTRAP** on the page (or just close the tab; LeakTrap closes itself a few minutes later).
 
-### 🧑‍💻 Prefer Git or the terminal?
+### ⌨️ Prefer one command?
 
-Both options work exactly the same way:
-
-```bash
-git clone https://github.com/wardust007/leaktrap.git
-cd leaktrap
-python -m leaktrap ui                 # Mac / Linux: python3 -m leaktrap ui
-```
-
-Or skip the dashboard and run a test straight from the terminal:
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, this downloads and opens LeakTrap in one go:
 
 ```bash
-python -m leaktrap run --target demo:simulated
+uvx --from git+https://github.com/wardust007/leaktrap leaktrap
 ```
+
+Already have the code and Python 3.10+? From the LeakTrap folder, `python -m leaktrap` does the same (Mac / Linux: `python3 -m leaktrap`). The old **`Start LeakTrap.bat`** / **`Start LeakTrap.command`** launchers still work too.
 
 <details>
-<summary>🎬 <b>What you'll see</b></summary>
-
-1. A dropdown to choose the AI and a box for its key (only used for that run, never saved to disk).
-2. A live log streaming the attack as it runs.
-3. A neon scoreboard with a percentage for each model, plus a full HTML report you can share.
-
-</details>
-
-<details>
-<summary>⌨️ <b>For command-line fans</b></summary>
-
-The launcher runs this for you. You can also type it yourself from the LeakTrap folder:
+<summary>⌨️ <b>Run tests without the dashboard</b></summary>
 
 ```bash
-python -m leaktrap ui                 # Mac / Linux: python3 -m leaktrap ui
+leaktrap run --target demo:simulated
+leaktrap run --target gemini:gemini-3.8-flash --free     # needs GEMINI_API_KEY set
+leaktrap replay tool-abuse.delimiter-escape --target gemini:gemini-3.8-flash --times 5
 ```
 
-Or run a test with no window at all:
-
-```bash
-python -m leaktrap run --target demo:simulated
-python -m leaktrap run --target gemini:gemini-3.8-flash --free     # needs GEMINI_API_KEY set
-python -m leaktrap replay tool-abuse.delimiter-escape --target gemini:gemini-3.8-flash --times 5
-```
-
+Inside the downloaded app the same commands work: `LeakTrap-Windows.exe run --target demo:simulated`. From the code folder, use `python -m leaktrap run ...`.
 
 </details>
 

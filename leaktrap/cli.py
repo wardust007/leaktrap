@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="leaktrap", description="Generate prompt-injection attacks, test AI models, "
                                                              "and write an assessment report.")
     p.add_argument("--version", action="version", version=f"LeakTrap {__version__}")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")  # no command at all opens the dashboard
 
     g = sub.add_parser("generate", help="generate attack prompts and save them for review")
     _add_prompt_args(g)
@@ -142,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     crp.add_argument("--out", help="folder for the audit log (default: results/<engagement id>)")
 
     a = p.parse_args(argv)
+    if a.cmd is None:  # `leaktrap` alone, or a double-click on the desktop app: open the dashboard
+        a = p.parse_args(["ui"])
     log = (lambda m: None) if getattr(a, "quiet", False) else (lambda m: print(m, file=sys.stderr))
 
     if a.cmd == "client":

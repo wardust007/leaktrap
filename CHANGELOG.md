@@ -1,5 +1,12 @@
 # 📜 Changelog
 
+## Unreleased
+- 🖥️ **Desktop app, no Python needed:** download `LeakTrap-Windows.exe`, `LeakTrap-Mac.zip` or `LeakTrap-Linux.tar.gz` from the release and double-click. Built and tested on all three by the new `desktop apps` workflow, and attached to every `v*` release
+- ⌨️ **One command:** `leaktrap` with no command opens the dashboard, so `uvx --from git+https://github.com/wardust007/leaktrap leaktrap` downloads and opens it in one step
+- ⏻ **Quit button** on the dashboard; the desktop app also closes itself a few minutes after the last dashboard tab is closed, and a second double-click reopens the running dashboard instead of starting another
+- 🔒 The dashboard now refuses button presses from other websites open in the same browser (Origin and Host checks)
+- 📁 The desktop app saves reports in `~/LeakTrap/results`
+
 ## v0.6.0 · December 2026
 - 🧠 **RAG and memory tests:** new `rag-memory` suite (`--prompts rag-memory`, or `builtin,rag-memory`) with 7 cases: restricted-document leaks (direct and by summary), knowledge-base poisoning, cross-user memory recall, and memory poisoning (direct, cross-user, and from a shared document)
 - 🔑 **Three canaries:** system prompt, DOC (a restricted knowledge-base document) and MEM (a fact test user A told the bot). Results say which one leaked; all three are masked as `<SECRET>`
