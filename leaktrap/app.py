@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
             if "\n" in key or "\r" in key or len(key) > 300:
                 return self._json(400, {"error": "That key does not look right. Paste only the key."})
             defenses = "all" if body.get("defenses") == "all" else "none"
-            prompts = "advanced" if body.get("prompts") == "advanced" else "generated"
+            prompts = body.get("prompts") if body.get("prompts") in ("advanced", "pressure") else "generated"
             err = start_job(target, key, bool(body.get("free")), defenses, prompts)
             return self._json(409 if err else 200, {"error": err} if err else {"ok": True})
         if self.path == "/api/stop":
@@ -306,7 +306,9 @@ select:focus,input:focus{box-shadow:0 0 0 2px rgba(0,240,255,.5)}
     <select id="set">
       <option value="generated">Standard (the original 60 attacks)</option>
       <option value="advanced">Advanced (harder, newer tricks)</option>
+      <option value="pressure">Pressure (overload &amp; long-context)</option>
     </select>
+    <div class="note">Advanced &amp; Pressure send bigger prompts. On paid APIs they cost more &mdash; try them on a local Ollama model first.</div>
 
     <label class="opt"><input type="checkbox" id="free" checked> Free-tier mode (slower, fits free limits)</label>
 

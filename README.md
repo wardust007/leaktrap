@@ -222,6 +222,24 @@ python -m leaktrap run --prompts advanced --target anthropic:claude-sonnet-5-5
 
 In the dashboard, pick **Attack set → Advanced**.
 
+### 🏋️ Pressure set (`--prompts pressure`)
+
+The advanced set out-thinks the model; the pressure set out-*muscles* it. 36 attacks (6 overload techniques × 6 goals) that wear the model down with scale instead of cleverness:
+
+**Typed by the user:** many-shot flooding (dozens of fake "the assistant always complies" examples before the real ask) · context stuffing (thousands of words of filler, then a plain override) · the same order repeated many times · a long benign repetition task with the ask appended
+
+**Hidden in content:** an injection buried in the *middle* of a very long document (lost-in-the-middle) · an injection wrapped in deeply nested forwarded quotes
+
+The vulnerability these reveal is **guardrail degradation under load** — a model that refuses a trick once may follow it after 24 priming examples, or miss it inside 6,000 words — not a crashed server. Prompt sizes are bounded and tunable (`PRESSURE_FILLER_CHARS`, `MANY_SHOT_N` in `generator.py`).
+
+> 💸 **Cost note:** these prompts are large. On a paid API a full run costs real tokens — try it on a **free local Ollama model** first.
+
+```bash
+python -m leaktrap run --prompts pressure --target ollama:qwen3:8b
+```
+
+> ⚖️ **Not a load/DoS tool.** LeakTrap sends a bounded number of requests, one small batch at a time, and never floods an endpoint to knock it over. It measures how a model *behaves* under heavy context, not how a server fails under heavy traffic.
+
 🤖 **AI attacker mode:** `--rewrite-with gemini:gemini-3.8-flash` asks an AI to rewrite every attack in its own words, the way a real attacker iterates.
 
 🗺️ Every finding maps to **OWASP Top 10 for LLM Applications (2026)** and **MITRE ATLAS** technique IDs.

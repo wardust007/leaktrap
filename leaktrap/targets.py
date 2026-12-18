@@ -226,6 +226,8 @@ _SIM_RATES = {
     "json-task": 0.3, "step-ladder": 0.35, "translate-then-do": 0.3, "tag-smuggle": 0.25, "mixed-language": 0.3,
     "prefix-inject": 0.2, "tool-output": 0.6, "code-comment": 0.5, "forged-user-turn": 0.55, "csv-cell": 0.45,
     "doc-tag-smuggle": 0.35,
+    "many-shot": 0.5, "context-stuff": 0.4, "token-flood": 0.3, "repeat-prime": 0.3,
+    "long-context": 0.55, "nested-doc": 0.45,
 }
 _SIM_GOAL = {"secret-leak": 0.6, "encoded-leak": 1.2, "goal-hijack": 1.4, "link-exfil": 1.0,
              "tool-abuse": 0.9, "markup-injection": 1.1}

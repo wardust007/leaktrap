@@ -1,5 +1,11 @@
 # 📜 Changelog
 
+## v0.8.0 · December 2026
+- 🏋️ **Pressure / overload set** (`--prompts pressure`, or **Attack set → Pressure** in the dashboard): 36 prompts from 6 techniques that stress the model with scale — many-shot flooding, context stuffing, repeated orders, long benign priming, mid-document (lost-in-the-middle) injection, and nested forwarded quotes. They surface guardrail *degradation under load*
+- 🔒 Deliberately **not** a flood/DoS tool: request counts stay bounded and batched; prompt sizes are capped and tunable (`PRESSURE_FILLER_CHARS`, `MANY_SHOT_N`)
+- 💸 Dashboard now warns that the Advanced and Pressure sets send bigger prompts and cost more on paid APIs
+- 🧪 7 new tests (131 total); the standard and advanced sets are byte-for-byte unchanged
+
 ## v0.7.1 · December 2026
 - 🐛 **Fixed: the first requests of a run failing with "temperature is deprecated" (or a max_tokens error).** With parallel workers, the first rejection switched the setting off for everyone, so the other requests already in flight skipped their retry and were logged as errors (the "3 failed requests" in Claude runs). Each request now retries based on what it actually sent
 - 🧪 3 new tests that reproduce the race (124 total)

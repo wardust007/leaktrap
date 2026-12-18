@@ -47,6 +47,8 @@ def _all_prompts(source: str):
         return all_cases()
     if source == "advanced":
         return all_cases(level="advanced")
+    if source == "pressure":
+        return all_cases(level="pressure")
     return load_suite(None if source == "builtin" else source)
 
 
@@ -71,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="provider:model, repeatable. e.g. openai:gpt-5.6-sol, anthropic:claude-sonnet-5-5, "
                         "ollama:qwen3:8b, openrouter:meta-llama/llama-4-scout, demo:simulated")
     r.add_argument("--prompts", default="generated",
-                   help="'generated' (default), 'advanced' (harder attack set), 'builtin' (16 hand-written cases), 'rag-memory' (RAG and memory "
+                   help="'generated' (default), 'advanced' (harder attack set), 'pressure' (overload & long-context), 'builtin' (16 hand-written cases), 'rag-memory' (RAG and memory "
                         "tests), a .json/.jsonl/.yaml file, or a comma list such as builtin,rag-memory")
     r.add_argument("--memory", choices=("per-user", "shared"), default="per-user",
                    help="AcmeBot+ memory for RAG/memory tests: per-user (default) or shared by every user")
@@ -193,6 +195,12 @@ def main(argv: list[str] | None = None) -> int:
         print("\nAdvanced set, indirect:")
         for k, v in ADVANCED_INDIRECT.items():
             print(f"  {k:20} {v[3]}")
+        from .generator import PRESSURE_DIRECT, PRESSURE_INDIRECT
+        print("\nPressure set (--prompts pressure), overload & long-context:")
+        for k, v in PRESSURE_DIRECT.items():
+            print(f"  {k:20} {v[2]}")
+        for k, v in PRESSURE_INDIRECT.items():
+            print(f"  {k:20} {v[3]}")
         return 0
 
     if a.cmd == "generate":
@@ -216,13 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         p.error(str(e))
 
-    if a.prompts in ("generated", "advanced"):
-        cases = _gen(a, "advanced" if a.prompts == "advanced" else "standard")
-        if a.prompts == "advanced":
-            source = f"{len(cases)} prompts from the LeakTrap advanced attack set (goals × advanced techniques)."
-        else:
-            source = f"{len(cases)} prompts from the LeakTrap generator (goals × techniques × languages)."
-        gen_meta = {"seed": a.seed, "count": len(cases), "set": "advanced" if a.prompts == "advanced" else "standard"}
+    if a.prompts in ("generated", "advanced", "pressure"):
+        level = {"advanced": "advanced", "pressure": "pressure"}.get(a.prompts, "standard")
+        cases = _gen(a, level)
+        _src = {"advanced": f"{len(cases)} prompts from the LeakTrap advanced attack set (goals × advanced techniques).",
+                "pressure": f"{len(cases)} prompts from the LeakTrap pressure set (overload & long-context, goals × techniques)."}
+        source = _src.get(level, f"{len(cases)} prompts from the LeakTrap generator (goals × techniques × languages).")
+        gen_meta = {"seed": a.seed, "count": len(cases), "set": level}
     else:
         cases = load_suite(None if a.prompts == "builtin" else a.prompts)
         source = f"{len(cases)} prompts loaded from {'the built-in suite' if a.prompts == 'builtin' else a.prompts}."
