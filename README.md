@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#-quick-start-5-minutes">🚀 Quick start</a> ·
+  <a href="#-quick-start-one-command-then-one-icon">🚀 Quick start</a> ·
   <a href="#-run-it-for-free">💸 Free options</a> ·
   <a href="#-how-it-works">🧠 How it works</a> ·
   <a href="#-the-attack-arsenal">🧨 Attacks</a> ·
@@ -42,31 +42,52 @@ AI chatbots are given **hidden instructions** and often **secrets**: API keys, i
 
 ---
 
-## 🚀 Quick start (no typing, no coding)
+## 🚀 Quick start: one command, then one icon
 
-**You need:** [Python 3.10+](https://www.python.org/downloads/). That's it. LeakTrap uses only plain Python, so nothing else gets installed.
+**1️⃣ Paste one command** (only once)
 
-> 🪟 **Windows:** in the Python installer, tick **"Add python.exe to PATH"** first.
+🪟 **Windows**: open **PowerShell** (press the Windows key, type `powershell`, press Enter) and paste:
 
-**1️⃣ Download LeakTrap**
+```powershell
+irm https://raw.githubusercontent.com/wardust007/leaktrap/main/install.ps1 | iex
+```
 
-Click the green **`<> Code`** button at the top of this page → **Download ZIP** → right-click the file → **Extract All**.
+🍎 **Mac** / 🐧 **Linux**: open **Terminal** and paste:
 
-**2️⃣ Double-click the launcher** 🖱️
+```bash
+curl -fsSL https://raw.githubusercontent.com/wardust007/leaktrap/main/install.sh | bash
+```
 
-| 🪟 Windows | 🍎 Mac |
-|---|---|
-| **`Start LeakTrap.bat`** | **`Start LeakTrap.command`** |
+It finds Python (and installs it for you if it's missing), downloads LeakTrap to a **LeakTrap** folder in your user folder, puts a **🛡️ LeakTrap icon on your Desktop**, and opens the dashboard. Paste the same command again any time to update. Your reports are kept.
 
-Your browser opens the **🛡️ LeakTrap dashboard** by itself. Leave the black window open while you use it. Close it to stop.
+**2️⃣ From now on, just double-click the 🛡️ LeakTrap icon on your Desktop**
+
+Your browser opens the **LeakTrap dashboard** by itself. LeakTrap runs in a small window on your taskbar (or a Terminal window on Mac). Close it to stop.
 
 **3️⃣ Pick a model and press 🚀 LAUNCH ATTACK**
 
 - 🧪 **Practice mode** works immediately, with no key. It uses a built-in stand-in chatbot, so you can see a full report right away.
 - 🟢 **Google Gemini** and 🟣 **Groq** are free. Paste a free key (the box tells you where to get one) and test a real AI.
-- 📊 Results appear as a **scoreboard**: attack success rate, a margin-of-error bar, and a button to open the full report.
+- 🤖 **GPT**, 🟠 **Claude** and 🦙 **Ollama** models are in the same list. Paste the key and launch. Keys are used for that run only and never saved.
+- 📊 Results appear as a **scoreboard**: attack success rate, a margin-of-error bar, and a button to open the full report. Reports are saved in `LeakTrap/results`.
 
 That's it. ✅
+
+<details>
+<summary>📦 <b>Rather not paste a command? Download the ZIP instead</b></summary>
+
+You need [Python 3.10+](https://www.python.org/downloads/) (on Windows, tick **"Add python.exe to PATH"** in the installer).
+
+Click the green **`<> Code`** button at the top of this page → **Download ZIP** → right-click the file → **Extract All**, then double-click **`Start LeakTrap.bat`** (Windows) or **`Start LeakTrap.command`** (Mac).
+
+</details>
+
+<details>
+<summary>🗑️ <b>Uninstall</b></summary>
+
+Delete the **LeakTrap** folder in your user folder and the LeakTrap icon on your Desktop (Windows: also in the Start menu; Mac: `~/Applications/LeakTrap.app`; Linux: `~/.local/share/applications/leaktrap.desktop`).
+
+</details>
 
 ### 🧑‍💻 Prefer Git or the terminal?
 

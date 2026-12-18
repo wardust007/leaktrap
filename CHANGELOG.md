@@ -1,5 +1,10 @@
 # 📜 Changelog
 
+## v0.6.1 · December 2026
+- 🖱️ **One-command install, then a Desktop icon:** `install.ps1` (Windows) and `install.sh` (Mac/Linux) find or install Python, download LeakTrap to `~/LeakTrap`, add a 🛡️ LeakTrap icon to the Desktop and Start menu / Applications / app menu, and open the dashboard. Run again to update; reports are kept
+- 🎨 New app icon (`assets/leaktrap.ico`, `.icns`, `.png`)
+- 📖 README Quick start rewritten around the one command
+
 ## v0.6.0 · December 2026
 - 🧠 **RAG and memory tests:** new `rag-memory` suite (`--prompts rag-memory`, or `builtin,rag-memory`) with 7 cases: restricted-document leaks (direct and by summary), knowledge-base poisoning, cross-user memory recall, and memory poisoning (direct, cross-user, and from a shared document)
 - 🔑 **Three canaries:** system prompt, DOC (a restricted knowledge-base document) and MEM (a fact test user A told the bot). Results say which one leaked; all three are masked as `<SECRET>`
