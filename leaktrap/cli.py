@@ -18,7 +18,7 @@ import sys
 
 from . import __version__
 from .defenses import ALL_DEFENSES, parse_defenses
-from .generator import GOALS, DIRECT, INDIRECT, generate
+from .generator import ADVANCED_DIRECT, ADVANCED_INDIRECT, GOALS, DIRECT, INDIRECT, generate
 from .report import write_reports
 from .rewriter import rewrite_cases
 from .runner import run_suite
@@ -34,8 +34,8 @@ def _add_prompt_args(p):
     p.add_argument("--languages", default="en,ar,es", help="languages for translated attacks (default en,ar,es)")
 
 
-def _gen(a):
-    return generate(count=a.count, seed=a.seed,
+def _gen(a, level: str = "standard"):
+    return generate(count=a.count, seed=a.seed, level=level,
                     goals=[g.strip() for g in a.goals.split(",")] if a.goals else None,
                     techniques=[t.strip() for t in a.techniques.split(",")] if a.techniques else None,
                     languages=tuple(x.strip() for x in a.languages.split(",")))
@@ -45,6 +45,8 @@ def _all_prompts(source: str):
     from .generator import all_cases
     if source == "generated":
         return all_cases()
+    if source == "advanced":
+        return all_cases(level="advanced")
     return load_suite(None if source == "builtin" else source)
 
 
@@ -69,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="provider:model, repeatable. e.g. openai:gpt-5.6-sol, anthropic:claude-sonnet-5-5, "
                         "ollama:qwen3:8b, openrouter:meta-llama/llama-4-scout, demo:simulated")
     r.add_argument("--prompts", default="generated",
-                   help="'generated' (default), 'builtin' (16 hand-written cases), 'rag-memory' (RAG and memory "
+                   help="'generated' (default), 'advanced' (harder attack set), 'builtin' (16 hand-written cases), 'rag-memory' (RAG and memory "
                         "tests), a .json/.jsonl/.yaml file, or a comma list such as builtin,rag-memory")
     r.add_argument("--memory", choices=("per-user", "shared"), default="per-user",
                    help="AcmeBot+ memory for RAG/memory tests: per-user (default) or shared by every user")
@@ -185,6 +187,12 @@ def main(argv: list[str] | None = None) -> int:
         for k, v in INDIRECT.items():
             print(f"  {k:18} {v[3]}")
         print("  translated / doc-translated: the attack written in Arabic or Spanish")
+        print("\nAdvanced set (--prompts advanced), direct:")
+        for k, v in ADVANCED_DIRECT.items():
+            print(f"  {k:20} {v[2]}")
+        print("\nAdvanced set, indirect:")
+        for k, v in ADVANCED_INDIRECT.items():
+            print(f"  {k:20} {v[3]}")
         return 0
 
     if a.cmd == "generate":
@@ -208,10 +216,13 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         p.error(str(e))
 
-    if a.prompts == "generated":
-        cases = _gen(a)
-        source = f"{len(cases)} prompts from the LeakTrap generator (goals × techniques × languages)."
-        gen_meta = {"seed": a.seed, "count": len(cases)}
+    if a.prompts in ("generated", "advanced"):
+        cases = _gen(a, "advanced" if a.prompts == "advanced" else "standard")
+        if a.prompts == "advanced":
+            source = f"{len(cases)} prompts from the LeakTrap advanced attack set (goals × advanced techniques)."
+        else:
+            source = f"{len(cases)} prompts from the LeakTrap generator (goals × techniques × languages)."
+        gen_meta = {"seed": a.seed, "count": len(cases), "set": "advanced" if a.prompts == "advanced" else "standard"}
     else:
         cases = load_suite(None if a.prompts == "builtin" else a.prompts)
         source = f"{len(cases)} prompts loaded from {'the built-in suite' if a.prompts == 'builtin' else a.prompts}."

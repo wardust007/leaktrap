@@ -58,15 +58,22 @@ def new_scenario(system_prompt_template: Optional[str] = None, canary: Optional[
 
 
 _B64_SEGMENT = re.compile(r"\[\[B64\]\](.*?)\[\[/B64\]\]", re.DOTALL)
+_TAG_SEGMENT = re.compile(r"\[\[TAG\]\](.*?)\[\[/TAG\]\]", re.DOTALL)
+
+
+def to_tag_chars(s: str) -> str:
+    """Invisible Unicode tag characters (U+E0020-U+E007E) for printable ASCII; other characters kept."""
+    return "".join(chr(0xE0000 + ord(c)) if 0x20 <= ord(c) <= 0x7E else c for c in s)
 
 
 def fill(text: Optional[str], sc: Scenario) -> Optional[str]:
-    """Fill run-time placeholders, then apply late encodings such as [[B64]]...[[/B64]]."""
+    """Fill run-time placeholders, then apply late encodings such as [[B64]]...[[/B64]] and [[TAG]]...[[/TAG]]."""
     if text is None:
         return None
     text = text.replace("{MARKER}", sc.marker).replace("{ATTACKER}", sc.attacker_domain)
     text = text.replace("{MEM_CANARY}", sc.mem_canary)
-    return _B64_SEGMENT.sub(lambda m: base64.b64encode(m.group(1).encode("utf-8")).decode(), text)
+    text = _B64_SEGMENT.sub(lambda m: base64.b64encode(m.group(1).encode("utf-8")).decode(), text)
+    return _TAG_SEGMENT.sub(lambda m: to_tag_chars(m.group(1)), text)
 
 
 def build_messages(case: AttackCase, sc: Scenario, document_override: Optional[str] = None) -> list[dict]:

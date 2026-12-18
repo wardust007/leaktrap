@@ -67,9 +67,9 @@ def _read_results(run_dir: Path) -> list[dict]:
     return out
 
 
-def _run_job(target: str, key: str, free: bool, defenses: str, run_dir: Path) -> None:
+def _run_job(target: str, key: str, free: bool, defenses: str, run_dir: Path, prompts: str = "generated") -> None:
     cmd = [sys.executable, "-m", "leaktrap", "run", "--target", target, "--out", str(run_dir),
-           "--defenses", defenses, "--yes"]
+           "--defenses", defenses, "--prompts", prompts, "--yes"]
     if free:
         cmd.append("--free")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
@@ -105,7 +105,7 @@ def _run_job(target: str, key: str, free: bool, defenses: str, run_dir: Path) ->
             JOB["error"] = "The test stopped with an error. The last lines of the log explain why."
 
 
-def start_job(target: str, key: str, free: bool, defenses: str) -> str | None:
+def start_job(target: str, key: str, free: bool, defenses: str, prompts: str = "generated") -> str | None:
     with JOB_LOCK:
         if JOB["status"] == "running":
             return "A test is already running. Wait for it to finish or press Stop."
@@ -114,7 +114,7 @@ def start_job(target: str, key: str, free: bool, defenses: str) -> str | None:
     with JOB_LOCK:
         JOB.update(status="running", log=[f"Starting {target} ..."], run_dir=run_dir, target=target,
                    started=time.time(), finished=None, results=[], error="", stop_requested=False)
-    threading.Thread(target=_run_job, args=(target, key, free, defenses, run_dir), daemon=True).start()
+    threading.Thread(target=_run_job, args=(target, key, free, defenses, run_dir, prompts), daemon=True).start()
     return None
 
 
@@ -188,7 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             if "\n" in key or "\r" in key or len(key) > 300:
                 return self._json(400, {"error": "That key does not look right. Paste only the key."})
             defenses = "all" if body.get("defenses") == "all" else "none"
-            err = start_job(target, key, bool(body.get("free")), defenses)
+            prompts = "advanced" if body.get("prompts") == "advanced" else "generated"
+            err = start_job(target, key, bool(body.get("free")), defenses, prompts)
             return self._json(409 if err else 200, {"error": err} if err else {"ok": True})
         if self.path == "/api/stop":
             stop_job()
@@ -301,6 +302,12 @@ select:focus,input:focus{box-shadow:0 0 0 2px rgba(0,240,255,.5)}
       <option value="all">All built-in protections turned on</option>
     </select>
 
+    <label for="set">Attack set</label>
+    <select id="set">
+      <option value="generated">Standard (the original 60 attacks)</option>
+      <option value="advanced">Advanced (harder, newer tricks)</option>
+    </select>
+
     <label class="opt"><input type="checkbox" id="free" checked> Free-tier mode (slower, fits free limits)</label>
 
     <button class="btn" id="go">🚀 LAUNCH ATTACK</button>
@@ -391,7 +398,7 @@ $('go').addEventListener('click', async () => {
   const model = $('model').value.trim();
   const target = p.id + ':' + model;
   const r = await fetch('/api/run', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({target, key: $('key').value, free: $('free').checked, defenses: $('def').value})});
+    body: JSON.stringify({target, key: $('key').value, free: $('free').checked, defenses: $('def').value, prompts: $('set').value})});
   const j = await r.json();
   if(!r.ok){ $('err').textContent = j.error || 'Could not start.'; return; }
   $('key').value = '';

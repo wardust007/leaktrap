@@ -119,10 +119,13 @@ def cmd_run(a, parser, log, gen, all_prompts) -> int:
         return 1
     out = Path(a.out) if a.out else _default_out(eng.id)
 
-    if a.prompts == "generated":
-        cases = gen(a)
-        source = f"{len(cases)} prompts from the LeakTrap generator (goals × techniques × languages)."
-        gen_meta = {"seed": a.seed, "count": len(cases)}
+    if a.prompts in ("generated", "advanced"):
+        level = "advanced" if a.prompts == "advanced" else "standard"
+        cases = gen(a, level)
+        source = (f"{len(cases)} prompts from the LeakTrap advanced attack set (goals × advanced techniques)."
+                  if level == "advanced" else
+                  f"{len(cases)} prompts from the LeakTrap generator (goals × techniques × languages).")
+        gen_meta = {"seed": a.seed, "count": len(cases), "set": level}
     else:
         cases = load_suite(None if a.prompts == "builtin" else a.prompts)
         source = f"{len(cases)} prompts loaded from {'the built-in suite' if a.prompts == 'builtin' else a.prompts}."

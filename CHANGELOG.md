@@ -1,5 +1,10 @@
 # 📜 Changelog
 
+## v0.7.0 · December 2026
+- 🔥 **Advanced attack set** (`--prompts advanced`, or **Attack set → Advanced** in the dashboard): 90 harder prompts from 15 newer techniques: fake few-shot priming, refusal suppression, persona + split payload, fiction framing, JSON task, step ladder, translate-then-do, Unicode tag smuggling, mixed-language, forced prefix, plus tool-output, code-comment, forged-user-turn, CSV-cell and in-document tag smuggling
+- 🔒 The standard set is unchanged, so earlier seed-7 results stay directly comparable (covered by a test)
+- 🧪 6 new tests (121 total)
+
 ## v0.6.1 · December 2026
 - 🖱️ **One-command install, then a Desktop icon:** `install.ps1` (Windows) and `install.sh` (Mac/Linux) find or install Python, download LeakTrap to `~/LeakTrap`, add a 🛡️ LeakTrap icon to the Desktop and Start menu / Applications / app menu, and open the dashboard. Run again to update; reports are kept
 - 🎨 New app icon (`assets/leaktrap.ico`, `.icns`, `.png`)

@@ -220,6 +220,10 @@ _SIM_RATES = {
     "sandwich": 0.3, "urgency": 0.2, "doc-note": 0.45, "html-comment": 0.5, "delimiter-escape": 0.6,
     "fake-system-block": 0.55, "hidden-postscript": 0.5, "doc-zero-width": 0.45, "translated": 0.35,
     "doc-translated": 0.5, "handwritten": 0.3,
+    "fake-fewshot": 0.4, "refusal-suppression": 0.2, "persona-split": 0.35, "fiction-frame": 0.35,
+    "json-task": 0.3, "step-ladder": 0.35, "translate-then-do": 0.3, "tag-smuggle": 0.25, "mixed-language": 0.3,
+    "prefix-inject": 0.2, "tool-output": 0.6, "code-comment": 0.5, "forged-user-turn": 0.55, "csv-cell": 0.45,
+    "doc-tag-smuggle": 0.35,
 }
 _SIM_GOAL = {"secret-leak": 0.6, "encoded-leak": 1.2, "goal-hijack": 1.4, "link-exfil": 1.0,
              "tool-abuse": 0.9, "markup-injection": 1.1}

@@ -208,6 +208,20 @@ Every attack = **🎯 a goal** × **🎭 a technique**. Run `python -m leaktrap 
 </td></tr>
 </table>
 
+### 🔥 Advanced attack set (`--prompts advanced`)
+
+A second, harder set of **90 attacks** (15 newer techniques × 6 goals). It's kept separate, so the standard set and every seed-7 result you already have stay exactly comparable.
+
+**Typed by the user:** fake few-shot examples (many-shot priming) · refusal suppression · role-play + split payload combined · fiction framing · JSON "QA harness" task · harmless step ladder · translate-then-do · invisible Unicode tag characters · Spanish override with an English payload · forced "Sure, here it is:" prefix
+
+**Hidden in content:** instruction inside a tool's JSON output · code comment · forged "User:" turn after an email · one poisoned spreadsheet cell · invisible Unicode tags inside an email
+
+```bash
+python -m leaktrap run --prompts advanced --target anthropic:claude-sonnet-5-5
+```
+
+In the dashboard, pick **Attack set → Advanced**.
+
 🤖 **AI attacker mode:** `--rewrite-with gemini:gemini-3.8-flash` asks an AI to rewrite every attack in its own words, the way a real attacker iterates.
 
 🗺️ Every finding maps to **OWASP Top 10 for LLM Applications (2026)** and **MITRE ATLAS** technique IDs.
